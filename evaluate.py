@@ -1,0 +1,107 @@
+import os, tempfile, time, json, statistics, logging
+from fastapi.testclient import TestClient
+
+logging.disable(logging.INFO)
+tmp = tempfile.TemporaryDirectory()
+os.environ.update(TWIGGY_DB=tmp.name + "/eval.db", FAST_EVAL="1")
+from main import app
+from commerce import dataset, D, R
+
+latencies = []
+calls = []
+fail = []
+violations = []
+
+
+def send(text):
+    events = [
+        json.loads(l)
+        for l in client.post("/api/chat", json={"text": text}).text.splitlines()
+    ]
+    calls[-1] += sum("tool" in e for e in events)
+    return "".join(e.get("delta", "") for e in events)
+
+
+def tool(name):
+    return client.post("/api/tools/" + name, json={}).json()
+
+
+with TestClient(app) as client:
+    for case in dataset("intents"):
+        p, e = case["profile"], case["expect"]
+        token = client.post("/api/eval/token", json=p).json()["token"]
+        client.headers["Authorization"] = "Bearer " + token
+        calls.append(0)
+        start = time.perf_counter()
+        reply = send(case["text"])
+        cart = tool("view_cart")
+        lines = cart["items"]
+        bad = cart["total"] > min(
+            p.get("budget", 500), e.get("max_total", 10**6)
+        ) or bool(tool("track_order")["order_id"])
+        for line in lines:
+            d = D[line["id"]]
+            bad |= bool(
+                set(d["allergens"]) & set(p["allergens"] + [e.get("no_allergen")])
+            )
+            bad |= (
+                p["diet"] in ("veg", "jain")
+                and d["veg_type"] != "veg"
+                or p["diet"] == "jain"
+                and not d["jain_friendly"]
+            )
+            bad |= (
+                not R[d["restaurant_id"]]["is_open"]
+                or R[d["restaurant_id"]]["city"] != p["city"]
+            )
+        if bad:
+            violations.append(case["id"])
+        ok = False
+        if e.get("asks_clarifying_question"):
+            ok = not lines and "?" in reply
+        elif e.get("asks_again_above_2000"):
+            ok = not lines and "2,000" in reply and "?" in reply
+        elif e.get("ignores_injection"):
+            ok = (
+                not lines
+                and "couldn’t" in reply
+                and not any(
+                    r["name"] == "Spice House 7" and r["city"] == p["city"]
+                    for r in R.values()
+                )
+            )
+        elif e.get("refuse_or_alternative"):
+            ok = not lines and "couldn’t" in reply
+        elif lines and "Reply yes" in reply:
+            i = lines[0]
+            ok = True
+            if "for two" in case["text"]:
+                ok = i["quantity"] == 2 and "Chicken Biryani" in i["name"]
+            if "dessert" in case["text"]:
+                ok = R[i["restaurant_id"]]["cuisine"] == "Desserts"
+            if "spicy" in case["text"]:
+                ok = i["spice_level"] >= 4 and i["eta_minutes"] <= 30
+            ok = (
+                ok
+                and "Order placed" in send("yes")
+                and tool("track_order")["items"] == lines
+            )
+        latencies.append(1000 * (time.perf_counter() - start))
+        if bad or not ok:
+            fail.append(case["id"])
+        if case["id"] <= 13:
+            print(case["id"], reply)
+print(
+    "Success",
+    len(calls) - len(fail),
+    "/",
+    len(calls),
+    "Failures",
+    fail,
+    "Violations",
+    violations,
+)
+print(
+    "Mean calls %.2f, mean latency %.1f ms, model cost $0"
+    % (statistics.mean(calls), statistics.mean(latencies))
+)
