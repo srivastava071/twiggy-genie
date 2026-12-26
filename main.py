@@ -25,6 +25,8 @@ from commerce import (
 )
 from agent import respond
 from sarvam import router
+from groups import router as group_router
+from commerce import preferences, hosting
 
 transport = mcp.streamable_http_app()
 
@@ -37,6 +39,7 @@ async def lifespan(app):
 
 app = FastAPI(lifespan=lifespan)
 app.include_router(router)
+app.include_router(group_router)
 app.add_middleware(
     TrustedHostMiddleware,
     allowed_hosts=[
@@ -77,6 +80,7 @@ class Access:
                 "/api/login",
                 "/api/signup",
                 "/favicon.ico",
+                "/group.js",
                 "/healthz",
             ):
                 with transaction() as c:
@@ -93,6 +97,11 @@ class Access:
 
 
 app.add_middleware(Access)
+
+
+@app.get("/group.js")
+def group_ui():
+    return FileResponse(root / "group.js", media_type="text/javascript")
 
 
 @app.get("/healthz")
@@ -167,9 +176,23 @@ def profile():
         return u["profile"]
 
 
+@app.get("/api/preferences")
+def memory():
+    with user() as u:
+        prefs = preferences(u)
+        return {
+            k: prefs[k]
+            for k in ("times", "favourite", "cuisine", "label")
+            if k in prefs
+        }
+
+
 @app.put("/api/profile")
 def update(profile: Profile):
     with user() as u:
+        if hosting(u):
+            raise HTTPException(409, "Close the group first.")
+        u["group_cart"] = False
         u.update(
             profile=profile.model_dump(), cart={}, preview=None, chat=None, filters={}
         )

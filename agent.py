@@ -3,7 +3,8 @@
 import re
 import sarvam
 from fastapi import HTTPException
-from commerce import mcp, user, D, R, compatible, normalize
+from language import normalize_request
+from commerce import preferences, mcp, user, D, R, compatible, normalize
 
 names = sorted(
     {d["name"].lower().split(" (")[0] for d in D.values()}
@@ -23,13 +24,9 @@ def review(r):
 
 
 async def respond(message, emit, smart=False):
-    t = message.lower().strip().rstrip("!.? ").replace("biryanis", "biryani")
-
-    t = re.sub(r"(\d+)\s*(?:rs|rupees?|rupaye)?\s*ke (?:andar|neeche)", r"under \1", t)
-    t = re.sub(r"\b(teekha|tikha|teekhi|masaledar)\b", "spicy", t)
-    t = re.sub(r"\b(bina|mat dalna)\b", "without", t).replace("moongfali", "peanut")
-    t = re.sub(r"\bdo\b(?=\s+(?:paneer|dosa|biryani|idli|chicken))", "two", t)
-    t = t.replace("do kar do", "make it two").replace("do kardo", "make it two")
+    t = normalize_request(message).replace("biryanis", "biryani")
+    if t == "cancel order" and "mat" in message.lower():
+        return "No changes made."
     if re.search(r"\b(don't|dont|do not|never)\s+(cancel|order|add|place)", t):
         with user() as u:
             u["chat"] = None
@@ -44,6 +41,7 @@ async def respond(message, emit, smart=False):
         u["chat"] = None
         p = u["profile"]
         filters = u.get("filters", {})
+        memory = preferences(u)
 
     def remember(r):
         with user() as u:
@@ -64,19 +62,36 @@ async def respond(message, emit, smart=False):
         with user() as u:
             u["preview"] = None
         return "Checkout stopped. Your basket is saved."
-    if re.search(r"\b(track|status|cancel|usual|reorder)\b", t):
+    if re.search(r"\b(usual|reorder|favourite|favorite)\b", t):
+        if not re.fullmatch(
+            r"(?:order |get |repeat )?(?:my |the )?(?:usual|reorder|favourite|favorite)(?: order| please)?",
+            t,
+        ):
+            return "Should I repeat your usual as saved, or would you like to choose a new dish?"
+        if not memory:
+            return "I don’t have an eligible past order here yet. Which dish would you like?"
+        oid = memory["latest" if "reorder" in t else "usual"]
+        past = await call("track_order", order_id=oid)
+        if past["error"]:
+            return past["error"]
+        restored = await call(
+            "add_to_cart", dish_id=past["items"][0]["id"], repeat_order_id=oid
+        )
+        if restored["error"]:
+            return restored["error"]
+        r = await call("preview_order")
+        if r["error"]:
+            return r["error"]
+        remember(r)
+        return ("Your last order · " if t == "reorder" else "Your usual · ") + review(r)
+    if re.search(r"\b(track|status|cancel)\b", t):
         r = await call("track_order")
         if r["error"]:
             return r["error"]
         if re.fullmatch(r"(please )?cancel( my| the)?( latest)?( order)?( please)?", t):
             r = await call("cancel_order", order_id=r["order_id"])
             return r["error"] or "Order cancelled."
-        if "usual" not in t and "reorder" not in t:
-            return "Latest order • " + r["status"].replace("_", " ")
-        if r["status"] == "CANCELLED" or len(r["items"]) != 1:
-            return "Which dish would you like to repeat?"
-        item = r["items"][0]
-        t = "add " + str(item["quantity"]) + " " + item["id"].lower()
+        return "Latest order • " + r["status"].replace("_", " ")
     cart = await call("view_cart")
     items = cart["items"]
     edits = re.search(
@@ -94,6 +109,9 @@ async def respond(message, emit, smart=False):
     )
     if number and not 1 <= qty <= 99:
         return "How many portions would you like, from 1 to 99?"
+    if not items and "less spicy" in t and not re.search(r"swap|replace", t):
+        t = t.replace("less spicy", "mild")
+        edits = None
     if edits and not items and "clear" in t:
         return "Your basket is already empty."
     if edits and not items:
@@ -318,6 +336,11 @@ async def respond(message, emit, smart=False):
             options,
             key=lambda d: (
                 "light" in t and R[d["restaurant_id"]]["cuisine"] != "Healthy",
+                -min(3, memory.get("dishes", {}).get(d["id"], 0)),
+                -min(
+                    3,
+                    memory.get("cuisines", {}).get(R[d["restaurant_id"]]["cuisine"], 0),
+                ),
                 -d["rating"],
                 d["eta_minutes"],
                 d["price"],

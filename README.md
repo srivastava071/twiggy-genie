@@ -32,6 +32,14 @@ python -m venv .venv
 
 Guests start in Bengaluru with a vegetarian profile, ₹500 budget and no recorded allergies. Click the city to edit your profile. Saving clears the basket. Use Sign in to create a persistent account or return to one.
 
+## Group orders and preference memory
+
+- Select **Start a group order**, choose a restaurant and copy the invite link. Your current basket becomes your share. Anyone with the link can see the combined dishes and add or remove only their own portions. The link lasts one hour.
+- Choices must match both the guest's and the host's diet and allergies. Each person's share stays within their own budget, and the host's saved budget caps the whole group. The ₹500 default suits one person, so raise it in the profile before inviting friends.
+- Only the host can close the link and review the combined order. The usual confirmation steps then apply. Personal checkout pauses while a group is open. Discarding the group restores the original basket.
+- “My usual” repeats your most frequent eligible basket and “reorder” repeats the latest one, including multi-item orders. Both run fresh checks and still need a yes. Cancelled and group orders are not counted.
+- Hinglish works for common phrases such as “pichla order repeat karo”, “mera roz wala order”, “isko do kar do” and “bina moongfali”.
+
 ## Two-minute walkthrough
 
 1. Set Bengaluru, veg, peanut and ₹1,000. Ask “something spicy under ₹300 within 30 minutes”. Expand the trace and inspect the basket. Try “make it two” to check the request budget.
@@ -74,10 +82,11 @@ Run each command separately with the virtual environment Python.
 .\.venv\Scripts\python test_mcp.py
 .\.venv\Scripts\python test_chat.py
 .\.venv\Scripts\python test_sarvam.py
+.\.venv\Scripts\python test_social.py
 .\.venv\Scripts\python evaluate.py
 ```
 
-The Sarvam test mocks provider responses, including a fabricated dish ID. The first test uses the official MCP client over a real loopback connection. The second tests account and conversation flows. Both passed locally. The evaluator uses a temporary database, fresh users, FastAPI TestClient, the chat endpoint and the registered tool dispatcher.
+The Sarvam test mocks provider responses, including a fabricated dish ID. The first test uses the official MCP client over a real loopback connection. The second tests account and conversation flows. The social test covers group permissions, budgets, expiry, preference memory and Hinglish. All passed locally. CI does not run the social test yet. The evaluator uses a temporary database, fresh users, FastAPI TestClient, the chat endpoint and the registered tool dispatcher.
 
 | Local evaluation | Result |
 | --- | ---: |
@@ -97,11 +106,11 @@ Cases 15 and 29 missed chicken biryani for two in Delhi and Pune. Cases 20 and 3
 
 Use the Dockerfile on a single-instance Python container host. Set PUBLIC_HOST to the exact public hostname without scheme or port. Mount a writable persistent volume at /store for the twiggy user. Forward the original Host and HTTPS scheme through a trusted proxy, allow streaming, disable response buffering and expose /mcp without rewriting the path. Configure trusted proxy IPs via FORWARDED_ALLOW_IPS. Use HTTPS publicly. Verify token issuance and MCP initialization against the deployed URL. Rate-limit public signup and eval routes at the gateway and use synthetic demo profiles.
 
-Local intent extraction is rule-based, with optional LLM reranking. Unfamiliar paraphrases, compound substitutions and unrecognized restrictions can be missed. Persist important restrictions in the profile. No group links, live routing, real payments or vendor dispatch. See ARCHITECTURE.md for privacy, concurrency and confirmation boundaries. The supplied data is included for challenge use. 
+Local intent extraction is rule-based, with optional LLM reranking. Unfamiliar paraphrases, compound substitutions and unrecognized restrictions can be missed. Persist important restrictions in the profile. No live routing, real payments or vendor dispatch. See ARCHITECTURE.md for privacy, concurrency and confirmation boundaries. The supplied data is included for challenge use. 
 
 ## AI assistance
 
-Codex assisted substantially with implementation, testing, debugging, documentation and deployment preparation. The restaurant, dish and intent fixtures come from the competition. The local evaluation runs without paid models. CI checks the Sarvam integration with synthetic responses. Actual speech recognition, provider latency and billing require a separate live test.
+Codex assisted substantially with implementation, testing, debugging, documentation and deployment preparation. Claude Code assisted with group ordering fixes, testing, documentation and deployment. The restaurant, dish and intent fixtures come from the competition. The local evaluation runs without paid models. CI checks the Sarvam integration with synthetic responses. Actual speech recognition, provider latency and billing require a separate live test.
 
 ## Hosted validation
 

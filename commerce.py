@@ -301,6 +301,47 @@ def summary(u, **extra):
     )
 
 
+def hosting(u):
+    return u.get("until", 0) > time.time()
+
+
+def preferences(u):
+    """Count exact repeat baskets and individual dishes, breaking ties by recency."""
+    from collections import Counter
+
+    baskets = Counter()
+    dishes = Counter()
+    cuisines = Counter()
+    recent = {}
+    p = u["profile"]
+    for oid, o in reversed(u["orders"].items()):
+        if o.get("cancelled") or o.get("group"):
+            continue
+        items = o["cart"]
+        if not all(eligible(D[k], p) for k in items):
+            continue
+        if sum(D[k]["price"] * n for k, n in items.items()) > p["budget"]:
+            continue
+        signature = tuple(sorted(items.items()))
+        baskets[signature] += 1
+        recent.setdefault(signature, oid)
+        dishes.update(items.keys())
+        cuisines[R[D[next(iter(items))]["restaurant_id"]]["cuisine"]] += 1
+    if not baskets:
+        return {}
+    best, count = baskets.most_common(1)[0]
+    return dict(
+        usual=recent[best],
+        latest=next(iter(recent.values())),
+        times=count,
+        favourite=D[dishes.most_common(1)[0][0]]["name"],
+        cuisine=cuisines.most_common(1)[0][0],
+        dishes=dict(dishes),
+        cuisines=dict(cuisines),
+        label=", ".join(f"{n} × {D[k]['name']}" for k, n in best),
+    )
+
+
 @mcp.tool()
 def view_cart() -> Result:
     """Current basket and total in INR."""
@@ -314,9 +355,36 @@ def add_to_cart(
     quantity: int = Field(default=1, ge=0, le=99, strict=True),
     mode: Literal["add", "set", "replace"] = "add",
     replace_id: str = "",
+    repeat_order_id: str = "",
 ) -> Result:
-    """Add units, set absolute quantity (zero removes), or atomically replace replace_id. One restaurant per cart."""
+    """Add units, set absolute quantity (zero removes), or atomically replace replace_id. One restaurant per cart. To restore a personal order into an empty basket, pass repeat_order_id and its first dish_id."""
     with user() as u:
+        if hosting(u):
+            return err("Finish or close your group basket first.")
+        if repeat_order_id:
+            o = u["orders"].get(repeat_order_id)
+            if (
+                not o
+                or o.get("cancelled")
+                or o.get("group")
+                or dish_id not in o["cart"]
+            ):
+                return err("No eligible personal order found.")
+            if u["cart"]:
+                return err("Clear the current basket before repeating an order.")
+            if not all(eligible(D[k], u["profile"]) for k in o["cart"]):
+                return err("This order no longer matches your profile.")
+            restored = summary(dict(u, cart=o["cart"]))
+            if restored.total > u["profile"]["budget"]:
+                return err("That order exceeds your budget.")
+            u.update(
+                cart=o["cart"].copy(),
+                chat=None,
+                preview=None,
+                filters={},
+                group_cart=False,
+            )
+            return restored
         d = D.get(dish_id)
         cart = u["cart"].copy()
         if not d or not eligible(d, u["profile"]):
@@ -337,6 +405,8 @@ def add_to_cart(
         result = summary(dict(u, cart=cart))
         if result.total > u["profile"]["budget"]:
             return err(f"₹{result.total} exceeds your saved budget. Cart unchanged.")
+        if not cart:
+            u.update(filters={}, group_cart=False)
         u.update(cart=cart, preview=None, chat=None)
         return result
 
@@ -345,6 +415,8 @@ def add_to_cart(
 def preview_order() -> Result:
     """Show this preview to the user. Ask for yes before placing. Expires in five minutes."""
     with user() as u:
+        if hosting(u):
+            return err("Finish or close your group basket first.")
         if not u["cart"]:
             return err("Your basket is empty.")
         u["chat"] = None
@@ -398,9 +470,12 @@ def place_order(confirmation_id: str) -> Result:
             )
         oid = secrets.token_hex(8)
         u["orders"][oid] = dict(
-            created=time.time(), cart=u["cart"], profile=u["profile"]
+            created=time.time(),
+            cart=u["cart"],
+            profile=u["profile"],
+            group=u.get("group_cart", False),
         )
-        u.update(cart={}, preview=None)
+        u.update(cart={}, preview=None, group_cart=False, filters={})
         return s.model_copy(update=dict(order_id=oid, status="PLACED"))
 
 

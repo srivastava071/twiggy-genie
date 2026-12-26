@@ -32,6 +32,24 @@ button:focus-visible,input:focus-visible,select:focus-visible{outline:3px solid 
 @media(max-height:780px),(max-width:760px){#intro svg{height:82px}h1{margin:12px 0 8px}#ideas{margin-top:16px}#ideas button{padding:11px}}
 @media(max-width:760px){article{flex:none;height:clamp(490px,72dvh,670px)}#intro{padding-top:0}footer small,footer label{font-size:12px}footer{padding:8px 4% 13px}#ideas button{padding:10px 7px}#ideas b{display:none}#msg{font-size:16px}#basket{padding:6px 0}#feed{padding-bottom:10px}#prefs{font-size:12px}.decision button{font-size:13px;padding:10px}.decision{gap:6px;flex-wrap:wrap}nav button{padding:8px 6px}.logo{font-size:18px;gap:6px}}
 @media(max-width:360px){.logo svg{width:24px}h1{font-size:27px}#intro svg{height:65px}#ideas button{font-size:11px}.row{flex-wrap:wrap}}
+#groupButton{width:100%;margin:12px 0 0;color:#285840;border-color:#b6ceba;background:#f2f7ef}
+#party{width:min(590px,96%);max-height:93dvh;padding:20px}
+#party small,#usual strong,#usual small{display:block}
+#party h2{line-height:1.2}#party button{padding:8px 12px}
+#partyMenu{max-height:34dvh;overflow:auto;margin:10px 0}
+#partyItems{max-height:16dvh;overflow:auto;font-size:14px}
+.dish{border-bottom:1px solid var(--line);padding:10px 4px;font-size:14px}
+#party .portions{flex-wrap:nowrap;gap:9px}
+#party .portions button{padding:5px 10px;font-size:18px}
+#party button:disabled{cursor:default}
+#groupMsg{color:#a23f1d;margin:7px 0}
+#party .totals,#usual:not(:empty){background:#f5f6ef;padding:12px;border-radius:12px;margin:12px 0}
+#usual button{padding:7px 10px;margin-top:8px;font-size:14px}
+#party .row{flex-wrap:nowrap}#party .dish>div:first-child{flex:2}#party .portions{flex:0 0 auto}
+#party .row>button{flex:initial}
+#party #hostControls:not([hidden]){display:flex;gap:9px;justify-content:space-between;flex-wrap:wrap}
+#party #groupSummary{margin:8px 0}#beginGroup{width:100%}
+@media(max-width:760px){#party{padding:14px}#party .dish{font-size:13px}#party .portions{gap:5px}#party .portions button{padding:4px 8px}.totals{font-size:13px}#party h2{font-size:18px}}
 </style>
 <header><div class="logo"><svg width="34" height="34" viewBox="0 0 40 40"><rect width="40" height="40" fill="#d94c1a" rx="13"/><path fill="white" d="M6 19h28q-2 13-14 13T6 19M21 4q1 7 8 8-7 1-8 6-1-5-8-6 7-1 8-8"/></svg>Twiggy<span>Genie</span></div><nav><button id="loc">Profile</button><button id="account">Sign in</button></nav></header>
 <main><article><div id="feed" aria-live="polite"><div id="intro">
@@ -48,8 +66,24 @@ button:focus-visible,input:focus-visible,select:focus-visible{outline:3px solid 
 <div id="ideas"><button data-q="Something spicy under ₹300 within 30 minutes">Spicy under ₹300 <b>↗</b></button><button data-q="A light Jain lunch">Light Jain lunch <b>↗</b></button><button data-q="Paneer">Paneer favourites <b>↗</b></button><button data-q="A dessert under ₹150">Dessert under ₹150 <b>↗</b></button></div></div></div>
 <footer><div class="row" style="margin-bottom:8px"><small id="audioStatus" role="status">Local search</small><label id="aiLabel" hidden><input type="checkbox" id="smart"> Sarvam AI picks</label></div><form id="ask"><input id="msg" placeholder="Ask Genie for food…" maxlength="500" required autocomplete="off" aria-label="Message"><button type="button" id="mic" title="Voice input" aria-label="Voice input"><svg width="20" height="20" stroke="currentColor" fill="none" stroke-width="2"><rect x="7" y="2" width="6" height="11" rx="3"/><path d="M4 9a6 6 0 0 0 12 0M10 15v4"/></svg></button><button class="accent" id="send" aria-label="Send">➜</button></form>
 <div class="row" style="margin-top:10px"><small>Demo · Approval required</small><label><input type="checkbox" id="voice"> Read aloud</label></div></footer></article>
-<aside><div class="row"><h2>Your basket</h2><small id="count"></small></div><div id="prefs"></div><div id="basket"></div>
+<aside><div class="row"><h2>Your basket</h2><small id="count"></small></div><button id="groupButton" disabled>＋ Start a group order</button><div id="prefs"></div><div id="usual"></div><div id="basket"></div>
 <div class="row"><strong>Total</strong><strong id="total">₹0</strong></div><hr><button class="accent" id="checkout" disabled>Review order →</button><div id="live"></div><div id="actions" hidden style="margin-top:10px"><button id="track">Track</button> <button id="cancel">Cancel order</button></div></aside></main>
+<dialog id="party" aria-labelledby="groupTitle">
+<div class="row"><h2 id="groupTitle">Group order</h2><button id="hideGroup">Close</button></div>
+<p id="groupMsg" role="status"></p>
+<div id="createGroup" hidden>
+<p>Choose one restaurant and invite friends. Your current basket becomes your share. Personal checkout pauses while the group is open.</p>
+<label>Restaurant<select id="groupRestaurant"></select></label>
+<small>Anyone with the link can see shared dishes and add their own portions for one hour. Only you can check out. Your saved budget covers the whole group.</small>
+<button id="beginGroup" class="accent">Create invite link</button></div>
+<div id="groupBody" hidden>
+<small id="groupSummary"></small><div class="row"><small id="guestInfo"></small><button id="copyInvite">Copy invite link</button><button id="editGuest">Edit profile</button></div>
+<input readonly id="inviteLink" hidden aria-label="Invite URL">
+<div class="row totals"><b id="myShare"></b><strong id="partyTotal"></strong></div>
+<details open><summary>Shared basket</summary><div id="partyItems"></div></details>
+<small>Use + and − to change only your share. Menu choices respect your profile and the host’s. Everyone can see the combined items.</small>
+<div id="partyMenu"></div><div id="hostControls" hidden><button id="discardGroup">Discard group</button><button class="accent" id="finishGroup">Close link & review →</button></div>
+</div></dialog>
 <dialog id="settings"><div class="row"><h2 id="title">Your profile</h2><button id="close">Close</button></div>
 <div id="creds"><input id="email" placeholder="Email" type="email"><input id="pw" type="password" placeholder="Password · 8+ characters"></div>
 <div id="fields"><div class="row"><label>City<select id="city"><option>Bengaluru</option><option>Delhi</option><option>Pune</option><option>Chennai</option><option>Hyderabad</option><option>Mumbai</option></select></label><label>Diet<select id="diet"><option>veg</option><option>nonveg</option><option>jain</option><option>eggetarian</option></select></label></div>
@@ -191,9 +225,12 @@ async function start(){
  profile=profileData;$('loc').textContent=profile.city+' ⌄';$('account').textContent=sessionStorage.member?'Sign out':'Sign in'
  $('prefs').textContent=[profile.diet.toUpperCase(),money(profile.budget)+' limit',profile.allergens.length?'Avoid '+profile.allergens.join(', '):'No allergies set',profile.address].join(' · ')
  $('send').disabled=false
+ initGroups().catch(()=>{$('groupButton').disabled=false})
+ memoryCard()
  while(true){try{await lines(await api('events',null,'GET',true),e=>{
- cart(e.cart);if(e.order.status){$('actions').hidden=['CANCELLED','DELIVERED'].includes(e.order.status);$('cancel').hidden=!['PLACED','ACCEPTED'].includes(e.order.status);let s=e.order.order_id+' · '+e.order.status.replaceAll('_',' ');$('live').textContent=s;if(s!==last&&last)bubble(s);last=s}
+ cart(e.cart);if(e.order.status){$('actions').hidden=['CANCELLED','DELIVERED'].includes(e.order.status);$('cancel').hidden=!['PLACED','ACCEPTED'].includes(e.order.status);let s=e.order.order_id+' · '+e.order.status.replaceAll('_',' ');$('live').textContent=s;if(s!==last){if(last)bubble(s);memoryCard()}last=s}
  })}catch{}await new Promise(r=>setTimeout(r,1500))}
 }
+</script><script src="/group.js"></script><script>
 start().catch(e=>{bubble('Could not load your profile. '+e.message);el('button',$('feed'),'Reconnect').onclick=()=>location.reload()})
 </script></html>
