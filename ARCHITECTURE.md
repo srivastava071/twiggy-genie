@@ -24,6 +24,17 @@ Example failure from evaluation: two chicken biryanis in Delhi had no open match
 
 ## Optional AI boundary
 
-With AI picks enabled, the server sends the user's message and a shortlist of up to 12 filtered dishes to sarvam-105b-conversations. No bearer tokens, profile records, restaurant descriptions or confirmation IDs are part of this payload. Users can still type personal data into a message. The returned ID must belong to the shortlist. Malformed responses stop the operation. A user can switch to local ranking. The model has no interface to call place_order.
+With the AI agent on, `ai_agent.py` runs a loop of up to five calls to sarvam-105b-conversations. The model has two tools: search and update_basket. Both go through the same MCP functions that outside clients use. Yes, no, tracking, cancellation, exact dish IDs, ideas and simple quantity changes stay in code and never reach the model.
+
+- **Why it cannot order.** The model has no preview, place or cancel tool. After a basket change, code creates the preview and stores its confirmation ID. Only the user's next yes can use it.
+- **Limits.** Code reads price, time, diet and allergen limits from the message and applies them to every search. It checks them again after a basket change. One failed change undoes all changes from that request. The model may only add IDs that a search returned.
+- **Ask or act.** If a search finds what the user described, code tells the model to act, since the preview still needs a yes. If a dish, cuisine or restaurant the user named is missing, code blocks additions, so the model can only offer an alternative. With no clue at all, the prompt asks for one short question.
+- **Wrong ingredient.** In one evaluation run, “chicken biryani for two” got mutton biryani. Code now rejects an added dish that lacks the main ingredient the user named.
+- **Large orders.** If 10 or more portions do not fit the limits, code asks about ₹2,000 and fewer portions. Any preview above ₹2,000 needs a second yes.
+- **Untrue replies.** Code challenges replies that claim a change that did not happen or offer a dish no search returned. After two challenges it uses a fixed reply.
+- **Failure.** Provider errors, call limits and unfinished loops fall back to the local parser.
+- **Data sent.** Recent messages, the basket, the time in India, matching dishes and, when an item is over budget, the spending limit. Profile records, addresses, tokens, restaurant descriptions and confirmation IDs are not sent. Users can still type personal data into a message.
+
+Example of a failure and its fix: on “jain food, gluten free” the first version described dishes and asked whether to add one, even though the request was clear. Moving the ask-or-act decision into code fixed this group of misses.
 
 The microphone records a short browser clip. The server checks media type and size before asking Saaras v4 to translate it. Transcripts populate the composer for review. Bulbul v3 returns a base64 WAV to play when enabled. The application does not persist audio. Provider usage and retention policies still apply. These integrations are optional and consume the operator's API allowance.

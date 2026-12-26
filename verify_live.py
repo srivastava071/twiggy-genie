@@ -1,4 +1,4 @@
-"""Run against a trusted Twiggy server. --voice spends three Sarvam calls."""
+"""Run against a trusted Twiggy server. --voice spends about five Sarvam calls."""
 
 import argparse
 import asyncio
@@ -70,11 +70,11 @@ async def verify(url, voice):
             )
             reply.raise_for_status()
             assert (
-                "sarvam_rank" in reply.text
+                "sarvam_agent" in reply.text
                 and "preview_order" in reply.text
                 and "local_fallback" not in reply.text
             )
-            print("PASS: Sarvam speech round trip and eligible AI selection")
+            print("PASS: Sarvam speech round trip and AI agent order preview")
 
 
 if __name__ == "__main__":

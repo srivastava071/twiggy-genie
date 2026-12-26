@@ -92,6 +92,16 @@ with TestClient(app) as c:
         assert "Reply yes" in chat(text)
         assert "Dosa" in tool("view_cart")["items"][0]["name"]
 
+    # Everyday phrases the local rules must understand without a model.
+    chat("clear")
+    assert "Reply yes" in chat("2 masala dosas and 1 idli")
+    assert sorted(i["quantity"] for i in tool("view_cart")["items"]) == [1, 2]
+    before = tool("view_cart")["items"]
+    assert chat("dinner ideas").startswith("For dinner")
+    assert tool("view_cart")["items"] == before
+    assert "Order placed" not in chat("where is my order")
+    chat("clear")
+
     # One group budget above the host's own limit. Each share keeps its own limit.
     host = login(budget=500)
     post = lambda who, status=200, **b: (

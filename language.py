@@ -5,6 +5,13 @@ import re
 
 def normalize_request(text):
     t = " ".join(text.lower().strip(" !.?,।").split())
+    # Devanagari limits, so code can enforce them even when the model reads the rest.
+    t = re.sub(
+        r"(?:₹\s*)?(\d+)\s*(?:रुपये|रुपए|रुपया|रु)?\s*(?:के अंदर|के अन्दर|से कम|तक)",
+        r" under \1",
+        t,
+    )
+    t = re.sub(r"(\d+)\s*मिनट", r"\1 min", " ".join(t.split()))
     if t in {
         "हाँ",
         "हां",
@@ -44,6 +51,13 @@ def normalize_request(text):
     if re.search(
         r"\b(kahan|kaha|kidhar|kab aayega|kab ayega|kitni der|kab tak)\b", t
     ) and re.search(r"order|delivery|khana|aayega|ayega", t):
+        return "track"
+    if re.search(
+        r"\bwhere(?:['’]?s| is)? (?:my |the )?(?:order|food|delivery)\b"
+        r"|\bwhen (?:will|does) (?:my |the )?(?:order|food|delivery|it)\b.*\b(?:arrive|come|reach|get here)"
+        r"|\border status\b",
+        t,
+    ):
         return "track"
     if re.fullmatch(
         r"(?:mera |meri )?(?:roz ka|roz wala|usual|hamesha wala|regular|favourite|favorite)(?: khana| order)?(?: phir se| dobara| kar do| kardo| karo| mangwa do| de do| chahiye)*",

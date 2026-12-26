@@ -64,7 +64,7 @@ button:focus-visible,input:focus-visible,select:focus-visible{outline:3px solid 
 <path fill="#ffcd53" stroke-width="2" d="M18 5Q19 17 30 18Q19 19 18 30Q16 19 6 18Q16 17 18 5ZM76 2Q77 11 85 12Q77 13 76 21Q75 13 67 12Q75 11 76 2Z"/></g></svg>
 <h1>What are you craving?</h1><p class="muted">Tell me your mood, budget or favourite dish.</p>
 <div id="ideas"><button data-q="Something spicy under ₹300 within 30 minutes">Spicy under ₹300 <b>↗</b></button><button data-q="A light Jain lunch">Light Jain lunch <b>↗</b></button><button data-q="Paneer">Paneer favourites <b>↗</b></button><button data-q="A dessert under ₹150">Dessert under ₹150 <b>↗</b></button></div></div></div>
-<footer><div class="row" style="margin-bottom:8px"><small id="audioStatus" role="status">Local search</small><label id="aiLabel" hidden><input type="checkbox" id="smart"> Sarvam AI picks</label></div><form id="ask"><input id="msg" placeholder="Ask Genie for food…" maxlength="500" required autocomplete="off" aria-label="Message"><button type="button" id="mic" title="Voice input" aria-label="Voice input"><svg width="20" height="20" stroke="currentColor" fill="none" stroke-width="2"><rect x="7" y="2" width="6" height="11" rx="3"/><path d="M4 9a6 6 0 0 0 12 0M10 15v4"/></svg></button><button class="accent" id="send" aria-label="Send">➜</button></form>
+<footer><div class="row" style="margin-bottom:8px"><small id="audioStatus" role="status">Local search</small><label id="aiLabel" hidden><input type="checkbox" id="smart"> Sarvam AI agent</label></div><form id="ask"><input id="msg" placeholder="Ask Genie for food…" maxlength="500" required autocomplete="off" aria-label="Message"><button type="button" id="mic" title="Voice input" aria-label="Voice input"><svg width="20" height="20" stroke="currentColor" fill="none" stroke-width="2"><rect x="7" y="2" width="6" height="11" rx="3"/><path d="M4 9a6 6 0 0 0 12 0M10 15v4"/></svg></button><button class="accent" id="send" aria-label="Send">➜</button></form>
 <div class="row" style="margin-top:10px"><small>Demo · Approval required</small><label><input type="checkbox" id="voice"> Read aloud</label></div></footer></article>
 <aside><div class="row"><h2>Your basket</h2><small id="count"></small></div><button id="groupButton" disabled>＋ Start a group order</button><div id="prefs"></div><div id="usual"></div><div id="basket"></div>
 <div class="row"><strong>Total</strong><strong id="total">₹0</strong></div><hr><button class="accent" id="checkout" disabled>Review order →</button><div id="live"></div><div id="actions" hidden style="margin-top:10px"><button id="track">Track</button> <button id="cancel">Cancel order</button></div></aside></main>
@@ -134,7 +134,7 @@ async function chat(text){
  const working=el('div',$('feed'),'Checking your request…');working.id='working';scrollFeed()
  try{await lines(await api('chat',{text,smart:$('smart').checked},'POST',true),e=>{
  if(e.cart){cart(e.cart);return}
- if(e.tool){working.textContent=e.tool==='sarvam_rank'?'Comparing eligible dishes with Sarvam…':'Checking '+e.tool.replaceAll('_',' ')+'…';if(!trace){trace=el('details',$('feed'),'');el('summary',trace,'Genie tools')}el('div',trace,e.tool+' '+JSON.stringify(e.args));trace.firstChild.textContent='Tools · '+[...trace.children].slice(1).map(x=>x.textContent.split(' ')[0].replaceAll('_',' ')).join(' → ')}
+ if(e.tool){working.textContent=e.tool==='sarvam_agent'?'Genie is thinking…':'Checking '+e.tool.replaceAll('_',' ')+'…';if(!trace){trace=el('details',$('feed'),'');el('summary',trace,'Genie tools')}el('div',trace,e.tool+' '+JSON.stringify(e.args));trace.firstChild.textContent='Tools · '+[...trace.children].slice(1).map(x=>x.textContent.split(' ')[0].replaceAll('_',' ')).join(' → ')}
  else{working.remove();reply??=bubble('');reply.textContent+=e.delta}scrollFeed()})
  if(!reply)throw Error('No reply received.')
  if(reply?.textContent.includes('Reply yes to place the order.')){
@@ -218,11 +218,11 @@ async function start(){
  $('send').disabled=true
  if(!token)token=sessionStorage.token=(await api('eval/token',{city:'Bengaluru',diet:'veg',budget:500})).token
  const [statusData,profileData]=await Promise.all([api('sarvam/status'),api('profile')]);sarvam=statusData.configured
- $('aiLabel').hidden=!sarvam;$('mic').hidden=sarvam?!window.MediaRecorder:!Speech
- note(sarvam?'Sarvam · Hindi / English':'Local search · browser voice')
- if(sarvam){const privacy=el('details',document.querySelector('aside'),'');privacy.style.marginTop='18px';el('summary',privacy,'How Sarvam uses your input');el('p',privacy,'The mic sends audio to Sarvam for English translation. Review the text before sending. AI picks shares your request and eligible dishes. Read aloud sends reply text for synthesis. Use fictional demo data.')}
+ $('aiLabel').hidden=!sarvam;$('smart').checked=sarvam;$('mic').hidden=sarvam?!window.MediaRecorder:!Speech
+ note(sarvam?'AI agent on · Hindi / English':'Local search · browser voice')
+ if(sarvam){const privacy=el('details',document.querySelector('aside'),'');privacy.style.marginTop='18px';el('summary',privacy,'How Sarvam uses your input');el('p',privacy,'The mic sends audio to Sarvam for English translation. Review the text before sending. The AI agent shares your messages, basket and matching dishes, but not your profile or address. Untick it to use local rules. Read aloud sends reply text for synthesis. Use fictional demo data.')}
  if(sarvam)$('mic').title='Record and send to Sarvam for translation'
- $('smart').onchange=()=>note($('smart').checked?'Sarvam ranking on':'Local search · Sarvam voice')
+ $('smart').onchange=()=>note($('smart').checked?'AI agent on · Hindi / English':'Local rules · Sarvam voice')
  profile=profileData;$('loc').textContent=profile.city+' ⌄';$('account').textContent=sessionStorage.member?'Sign out':'Sign in'
  $('prefs').textContent=[profile.diet.toUpperCase(),money(profile.budget)+' limit',profile.allergens.length?'Avoid '+profile.allergens.join(', '):'No allergies set',profile.address].join(' · ')
  $('send').disabled=false

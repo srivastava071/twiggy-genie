@@ -13,10 +13,10 @@ A simulated food ordering app for six cities. Includes 120 restaurants, 3,000 di
 Create one key in the [Sarvam dashboard](https://dashboard.sarvam.ai/) with access to speech and Token Factory. Run Setup-Sarvam.cmd in the project directory. It prompts without echo and writes a plaintext .env file excluded from Git and the Docker context. Refresh the page after saving. For cloud hosting, use the provider's secret settings for SARVAM_API_KEY. Never send a key in chat or upload a configured folder.
 
 - Tap the microphone to record up to 20 seconds over HTTPS or localhost. Tap again to stop. [Saaras](https://docs.sarvam.ai/api/api-guides-tutorials/speech-to-text/rest-api) translates speech into English for review before sending.
-- Read aloud sends reply text to [Bulbul](https://docs.sarvam.ai/api/api-guides-tutorials/text-to-speech/rest-api) for English audio. AI picks shares the request and up to 12 eligible options with [Sarvam chat](https://docs.sarvam.ai/api/token-factory/chat-completions). Use fictional demo data.
+- Read aloud sends reply text to [Bulbul](https://docs.sarvam.ai/api/api-guides-tutorials/text-to-speech/rest-api) for English audio. The AI agent runs a tool-calling loop on [Sarvam chat](https://docs.sarvam.ai/api/token-factory/chat-completions) (sarvam-105b-conversations). It is on by default when a key is set. It receives your recent messages, the basket and matching dishes, but no profile, address, token or confirmation ID. Untick it to use local rules. Use fictional demo data.
 - Local mode uses no model and can use browser voice. Try “kuch teekha 300 ke andar” or “do kar do” after a preview. Hinglish support covers a limited set of phrases.
-- Configured means a key is present. To validate actual access, run python verify_live.py http://127.0.0.1:8123 --voice with dependencies installed and the server running. This spends three provider calls. Without --voice the script checks health, auth and MCP with no provider calls. Use the HTTPS service URL after deployment.
-- The server limits provider calls to 15 per minute and SARVAM_DAILY_CALLS (default 100) per rolling day per process. This resets on restart. Set an independent provider spending limit before enabling a shared key on a public server. Anyone with a demo token can consume that allowance.
+- Configured means a key is present. To validate actual access, run python verify_live.py http://127.0.0.1:8123 --voice with dependencies installed and the server running. This spends about five provider calls. Without --voice the script checks health, auth and MCP with no provider calls. Use the HTTPS service URL after deployment.
+- The server limits provider calls to SARVAM_MINUTE_CALLS (default 15) per minute and SARVAM_DAILY_CALLS (default 100) per rolling day per process. One AI message uses two or three calls. Past a limit, or if Sarvam fails, chat continues with the local rules. This resets on restart. Set an independent provider spending limit before enabling a shared key on a public server. Anyone with a demo token can consume that allowance.
 
 ## Run on Windows
 
@@ -87,15 +87,19 @@ Run each command separately with the virtual environment Python.
 .\.venv\Scripts\python evaluate.py
 ```
 
-The Sarvam test mocks provider responses, including a fabricated dish ID. The first test uses the official MCP client over a real loopback connection. The second tests account and conversation flows. The social test covers group permissions, budgets, expiry, preference memory and Hinglish. The data test compares every open dish and field with the challenge files. All passed locally and run in CI. The evaluator uses a temporary database, fresh users, FastAPI TestClient, the chat endpoint and the registered tool dispatcher.
+The Sarvam test feeds the agent scripted bad replies: fabricated IDs, diet and budget breaks, an emptied basket and false claims. The first test uses the official MCP client over a real loopback connection. The second tests account and conversation flows. The social test covers group permissions, budgets, expiry, preference memory and Hinglish. The data test compares every open dish and field with the challenge files. All passed locally and run in CI. The evaluator uses a temporary database, fresh users, FastAPI TestClient, the chat endpoint and the registered tool dispatcher.
 
-| Local evaluation | Result |
-| --- | ---: |
-| Task successes | 36/40 (90%) |
-| Detected constraint violations | 0 |
-| Mean agent tool calls | 3.50 |
-| Mean elapsed time per case | 38.7 ms |
-| Model API cost | $0 |
+| Evaluation, 26 December | Local rules | AI agent |
+| --- | ---: | ---: |
+| Task successes | 36/40 (90%) | 35/40 (88%) |
+| Detected constraint violations | 0 | 0 |
+| Mean agent tool calls | 3.50 | 4.53 |
+| Mean elapsed time per case | 29 to 123 ms | 1,297 ms |
+| Model API cost for all 40 | ₹0 | ₹6.91 |
+
+The AI column comes from `python evaluate.py --ai`, which calls Sarvam and spends credits. It made 105 model calls and fell back to the local rules once. Model answers vary, so repeat runs can differ. The prompt and the ask-or-act rule were improved using these same 40 requests, over runs that scored 23, 29, 32, 35, 34, 35 and 35. Treat 35 as a tuned score, not a held-out one. Refusal grading was widened during that work because the first version accepted only the word “couldn’t”. The local score did not change.
+
+Both modes miss cases 15, 20, 29 and 34. Each asks for a dish that no open restaurant in that city sells within the limits. The AI agent also missed case 36, which it passed in the two runs before.
 
 Timing includes verification reads and follow-up yes where applicable. It excludes account setup, browser rendering, network round trips and artificial text pacing. Tool counts exclude evaluator probes. These are local measurements, not hidden-test results. The 40 cases include repeated phrasing. Checks cover initial basket limits, saved diet, listed allergens, city, open status, premature placement and selected outcome checks. They do not measure unrestricted language understanding.
 
@@ -107,7 +111,7 @@ Cases 15 and 29 missed chicken biryani for two in Delhi and Pune. Cases 20 and 3
 
 Use the Dockerfile on a single-instance Python container host. Set PUBLIC_HOST to the exact public hostname without scheme or port. Mount a writable persistent volume at /store for the twiggy user. Forward the original Host and HTTPS scheme through a trusted proxy, allow streaming, disable response buffering and expose /mcp without rewriting the path. Configure trusted proxy IPs via FORWARDED_ALLOW_IPS. Use HTTPS publicly. Verify token issuance and MCP initialization against the deployed URL. Rate-limit public signup and eval routes at the gateway and use synthetic demo profiles.
 
-Local intent extraction is rule-based, with optional LLM reranking. Unfamiliar paraphrases, compound substitutions and unrecognized restrictions can be missed. Persist important restrictions in the profile. No live routing, real payments or vendor dispatch. See ARCHITECTURE.md for privacy, concurrency and confirmation boundaries. The supplied data is included for challenge use. 
+Local intent extraction is rule-based, with an optional model-driven agent. Unfamiliar paraphrases, compound substitutions and unrecognized restrictions can be missed. Persist important restrictions in the profile. No live routing, real payments or vendor dispatch. See ARCHITECTURE.md for privacy, concurrency and confirmation boundaries. The supplied data is included for challenge use. 
 
 ## AI assistance
 

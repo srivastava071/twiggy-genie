@@ -1,4 +1,4 @@
-import hashlib, hmac, json, math, os, secrets, sqlite3, time
+import hashlib, hmac, json, math, os, re, secrets, sqlite3, time
 from contextlib import contextmanager
 from contextvars import ContextVar
 from datetime import datetime, timedelta, timezone
@@ -58,10 +58,24 @@ class Profile(BaseModel):
     lat: float | None = Field(None, ge=-90, le=90)
     lng: float | None = Field(None, ge=-180, le=180)
 
+    @field_validator("city", mode="before")
+    @classmethod
+    def known_city(cls, v):
+        name = str(v).strip().title()
+        return {"Bangalore": "Bengaluru", "New Delhi": "Delhi"}.get(name, name)
+
+    @field_validator("diet", mode="before")
+    @classmethod
+    def known_diet(cls, v):
+        name = re.sub(r"[^a-z]", "", str(v).lower())
+        return {"vegetarian": "veg", "nonvegetarian": "nonveg"}.get(name, name)
+
     @field_validator("allergens")
     @classmethod
     def known(cls, v):
         values = [normalize(a) for a in v]
+        if "nut" in values:
+            values = [a for a in values if a != "nut"] + ["peanut", "tree_nut"]
         if set(values) - {
             "tree_nut",
             "peanut",
@@ -320,9 +334,7 @@ def summary(u, **extra):
 
 def spending_limit(u):
     """A closed group basket uses the budget its host set. Everything else uses the profile."""
-    return (
-        u.get("group_cart") and u.get("group_budget") or u["profile"]["budget"]
-    )
+    return u.get("group_cart") and u.get("group_budget") or u["profile"]["budget"]
 
 
 def hosting(u):
