@@ -4,7 +4,7 @@ The browser sends chat text to FastAPI. The agent parses the request and uses Fa
 
 ## Identity and data
 
-The server stores scrypt password hashes with random salts. Sessions contain the SHA-256 digest of a random 32-byte bearer token, user ID and expiry. The middleware binds the bearer to the request context. Each transaction resolves its owner from the session. No tool accepts a user ID. The browser keeps the bearer in sessionStorage. Signing out drops the browser copy. Issued tokens last 24 hours.
+The server stores scrypt password hashes with random salts. Sessions contain the SHA-256 digest of a random 32-byte bearer token, user ID and expiry. The middleware binds the bearer to the request context. Each transaction resolves its owner from the session. No tool accepts a user ID. The browser keeps the bearer in sessionStorage. Signing out revokes the server session and removes the browser copy. Issued tokens last 24 hours.
 
 Each user has a JSON record containing profile, cart quantities keyed by dish ID, preview, chat state and order snapshots. A SQLite immediate transaction serializes writes, including simultaneous attempts to consume a confirmation. Transactions span individual tool calls. Concurrent chat turns on different devices can interleave. This storage layout favours a single-instance demo. At higher volume, separate sessions, orders and line items into indexed tables and use transactional row locks.
 
@@ -24,6 +24,6 @@ Example failure from evaluation: two chicken biryanis in Delhi had no open match
 
 ## Optional AI boundary
 
-With AI picks enabled, the server sends the user's message and a shortlist of up to 12 filtered dishes to sarvam-105b. No bearer tokens, profile records, restaurant descriptions or confirmation IDs are part of this payload. Users can still type personal data into a message. The returned ID must belong to the shortlist. Malformed responses stop the operation. A user can switch to local ranking. The model has no interface to call place_order.
+With AI picks enabled, the server sends the user's message and a shortlist of up to 12 filtered dishes to sarvam-105b-conversations. No bearer tokens, profile records, restaurant descriptions or confirmation IDs are part of this payload. Users can still type personal data into a message. The returned ID must belong to the shortlist. Malformed responses stop the operation. A user can switch to local ranking. The model has no interface to call place_order.
 
 The microphone records a short browser clip. The server checks media type and size before asking Saaras v4 to translate it. Transcripts populate the composer for review. Bulbul v3 returns a base64 WAV to play when enabled. The application does not persist audio. Provider usage and retention policies still apply. These integrations are optional and consume the operator's API allowance.

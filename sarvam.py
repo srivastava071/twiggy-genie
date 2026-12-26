@@ -125,8 +125,9 @@ async def choose(message, candidates):
         for d in candidates[:12]
     ]
     payload = {
-        "model": "sarvam-105b",
-        "max_tokens": 1024,
+        "model": "sarvam-105b-conversations",
+        "max_tokens": 100,
+        "temperature": 0.0,
         "messages": [
             {
                 "role": "system",

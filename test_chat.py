@@ -10,7 +10,9 @@ with TestClient(app) as c:
     profile = dict(city="Bengaluru", diet="veg", budget=5000)
     login = dict(email="test@example.org", password="test-only-pass")
     assert c.post("/api/signup", json=dict(login, profile=profile)).status_code == 200
-    assert c.post("/api/login", json=dict(login, password="wrong-pass")).status_code == 401
+    assert (
+        c.post("/api/login", json=dict(login, password="wrong-pass")).status_code == 401
+    )
     token = c.post("/api/login", json=login).json()["token"]
     c.headers["Authorization"] = "Bearer " + token
 
@@ -43,4 +45,26 @@ with TestClient(app) as c:
     assert not cart()["items"]
     chat("add D0001")
     assert not cart()["items"]
-    print("PASS: signup, login, quantity, swap, high-value chat, reorder, refusal, injection stripping, profile edits, Jain rules")
+    print(
+        "PASS: signup, login, quantity, swap, high-value chat, reorder, refusal, injection stripping, profile edits, Jain rules"
+    )
+
+    assert c.put("/api/profile", json=profile).status_code == 200
+    chat("paneer")
+    before = cart()["items"][0]
+    chat("swap the paneer for something less spicy")
+    after = cart()["items"][0]
+    assert after["spice_level"] < before["spice_level"] or (
+        before["spice_level"] == 1 and before == after
+    )
+    chat("clear")
+    chat("vegan dosa")
+    assert not cart()["items"]
+    chat("order a spicy dosa under 300 without peanuts and dairy")
+    assert cart()["items"] and cart()["total"] <= 300
+    assert not set(cart()["items"][0]["allergens"]).intersection({"peanut", "dairy"})
+    assert c.post("/api/logout").status_code == 200
+    assert c.get("/api/profile").status_code == 401
+    print(
+        "PASS: paneer edit, unsupported restrictions, combined allergens, session revocation"
+    )

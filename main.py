@@ -152,6 +152,15 @@ def evaluate(profile: Profile):
     return create(profile)
 
 
+@app.post("/api/logout")
+def logout():
+    from commerce import digest
+
+    with transaction() as c:
+        c.execute("DELETE FROM sessions WHERE hash=?", (digest(auth.get()),))
+    return {"ok": True}
+
+
 @app.get("/api/profile")
 def profile():
     with user() as u:
@@ -192,10 +201,11 @@ async def chat(message: Message):
         async def run():
             try:
                 result = await respond(message.text, emit, message.smart)
+                await queue.put(dict(cart=view_cart().model_dump()))
                 for word in re.findall(r"\S+\s*", result):
                     await queue.put(dict(delta=word))
                     if not os.getenv("FAST_EVAL"):
-                        await asyncio.sleep(0.024)
+                        await asyncio.sleep(0.005)
             finally:
                 await queue.put(None)
 
@@ -207,7 +217,11 @@ async def chat(message: Message):
         finally:
             task.cancel()
 
-    return StreamingResponse(stream(), media_type="application/x-ndjson")
+    return StreamingResponse(
+        stream(),
+        media_type="application/x-ndjson",
+        headers={"X-Accel-Buffering": "no", "Cache-Control": "no-store"},
+    )
 
 
 @app.get("/api/events")

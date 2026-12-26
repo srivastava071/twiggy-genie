@@ -94,6 +94,8 @@ async def respond(message, emit, smart=False):
     )
     if number and not 1 <= qty <= 99:
         return "How many portions would you like, from 1 to 99?"
+    if edits and not items and "clear" in t:
+        return "Your basket is already empty."
     if edits and not items:
         return "Which dish should I start with?"
     if edits:
@@ -193,11 +195,25 @@ async def respond(message, emit, smart=False):
             "",
         )
         source = re.search(r"from ([^,]+)", t)
+        if re.search(r"\b(vegan|halal|kosher|sugar[- ]free|diabetic)\b", t):
+            return "The catalogue cannot verify that restriction. Would you like to try a different request?"
         text = t.split(" for ")[-1] if edits else t
         query = (
             source[1]
             if source
             else next((s for s in names if re.search(r"\b" + s + r"\b", text)), "")
+        )
+        wanted = (
+            next(
+                (
+                    s
+                    for s in names
+                    if re.search(r"\b" + s + r"\b", text.split(" from ")[0])
+                ),
+                "",
+            )
+            if source
+            else ""
         )
         exact = re.search(r"\bd\d{4}\b", t)
         if not (
@@ -211,6 +227,7 @@ async def respond(message, emit, smart=False):
             or smart
             and sarvam.key()
             and len(t.split()) >= 4
+            and not re.search(r"\b(something nice|anything nice|something good)\b", t)
             or re.search(
                 r"spicy|light|lunch|dinner|breakfast|recommend|surprise|teekha|mild|under",
                 t,
@@ -246,6 +263,7 @@ async def respond(message, emit, smart=False):
         res = await call(
             "search_restaurants",
             query=query,
+            dish_id=exact[0].upper() if exact else "",
             cuisine=cuisine,
             max_price=remaining // max(1, qty),
             max_eta=eta,
@@ -259,6 +277,7 @@ async def respond(message, emit, smart=False):
             for r in res["restaurants"]
             for d in r["dishes"]
             if (not exact or d["id"] == exact[0].upper())
+            and (not wanted or wanted in d["name"].lower())
             and (
                 not items
                 or edits
@@ -268,6 +287,10 @@ async def respond(message, emit, smart=False):
             and (not edits or d["id"] != old["id"])
         ]
         if not options:
+            if edits:
+                return "I couldn’t find a suitable swap. Your basket is unchanged. Would you like a different dish?"
+            if exact:
+                return "That dish is unavailable under your current filters. Which other dish should I check?"
             if qty >= 10:
                 return "That quantity may exceed ₹2,000 and doesn’t fit your current limits. Would you like fewer portions?"
             if source:
@@ -309,7 +332,7 @@ async def respond(message, emit, smart=False):
                     return "Which dish or cuisine would you prefer?"
             except HTTPException:
                 await emit("local_fallback", {})
-                return "Sarvam couldn't verify that preference. Turn off AI picks to use local search, or try again."
+                return "AI picks is unavailable. Please retry with AI picks off."
         r = await call(
             "add_to_cart",
             dish_id=best["id"],

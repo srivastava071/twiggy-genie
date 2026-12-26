@@ -177,7 +177,9 @@ def user():
             raise ValueError("Session expired")
         u = json.loads(row[1])
         yield u
-        c.execute("UPDATE users SET state=? WHERE id=?", (json.dumps(u), row[0]))
+        updated = json.dumps(u)
+        if updated != row[1]:
+            c.execute("UPDATE users SET state=? WHERE id=?", (updated, row[0]))
 
 
 def compatible(d, diet, banned):
@@ -222,6 +224,7 @@ err = lambda message: Result(error=message)
 @mcp.tool()
 def search_restaurants(
     query: str = "",
+    dish_id: str = "",
     cuisine: str = "",
     veg: bool = False,
     max_price: int | None = None,
@@ -237,7 +240,7 @@ def search_restaurants(
     with user() as u:
         p = u["profile"]
     groups = {}
-    for d in D.values():
+    for d in ([D[dish_id]] if dish_id in D else [] if dish_id else D.values()):
         r = R[d["restaurant_id"]]
         if not eligible(d, p) or (city and city.lower() != r["city"].lower()):
             continue

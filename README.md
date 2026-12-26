@@ -1,5 +1,9 @@
 # Twiggy Genie
 
+[Live app](https://twiggy-genie.onvoroa.com/) · [Health check](https://twiggy-genie.onvoroa.com/healthz) · MCP endpoint at https://twiggy-genie.onvoroa.com/mcp (bearer required).
+
+For remote tests substitute https://twiggy-genie.onvoroa.com for the local base URL below. Free hosting may sleep. Use synthetic profiles because redeploys can reset the SQLite store. Public Git URL deployments need a manual deploy after a push.
+
 A simulated food ordering app for six cities. Includes 120 restaurants, 3,000 dishes and 40 supplied test requests. No paid services or model keys required.
 
 [![Verify Twiggy](https://github.com/srivastava071/twiggy-genie/actions/workflows/check.yml/badge.svg)](https://github.com/srivastava071/twiggy-genie/actions/workflows/check.yml)
@@ -80,7 +84,7 @@ The Sarvam test mocks provider responses, including a fabricated dish ID. The fi
 | Task successes | 36/40 (90%) |
 | Detected constraint violations | 0 |
 | Mean agent tool calls | 3.50 |
-| Mean elapsed time per case | 41.8 ms |
+| Mean elapsed time per case | 38.7 ms |
 | Model API cost | $0 |
 
 Timing includes verification reads and follow-up yes where applicable. It excludes account setup, browser rendering, network round trips and artificial text pacing. Tool counts exclude evaluator probes. These are local measurements, not hidden-test results. The 40 cases include repeated phrasing. Checks cover initial basket limits, saved diet, listed allergens, city, open status, premature placement and selected outcome checks. They do not measure unrestricted language understanding.
