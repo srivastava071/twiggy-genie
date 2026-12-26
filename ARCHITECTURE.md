@@ -21,3 +21,9 @@ Each user has a JSON record containing profile, cart quantities keyed by dish ID
 A local parser extracts known dish phrases, cuisines, quantity, price, time, dietary terms and spice. It asks a single question for vague requests or edits without a target. It ranks eligible matches by rating, ETA and price, with a Healthy preference for light meals. If a request cannot be fulfilled, it can suggest an alternative without adding it. A recent single-line order can be repeated through fresh checks. Voice input fills the composer for review.
 
 Example failure from evaluation: two chicken biryanis in Delhi had no open matching restaurant. The first version asked the user to pick another dish. The revised version searches again with the same dietary, price and ETA filters and can name an alternative. An alternative still counts as a miss for that exact order.
+
+## Optional AI boundary
+
+With AI picks enabled, the server sends the user's message and a shortlist of up to 12 filtered dishes to sarvam-105b. No bearer tokens, profile records, restaurant descriptions or confirmation IDs are part of this payload. Users can still type personal data into a message. The returned ID must belong to the shortlist. Malformed responses stop the operation. A user can switch to local ranking. The model has no interface to call place_order.
+
+The microphone records a short browser clip. The server checks media type and size before asking Saaras v4 to translate it. Transcripts populate the composer for review. Bulbul v3 returns a base64 WAV to play when enabled. The application does not persist audio. Provider usage and retention policies still apply. These integrations are optional and consume the operator's API allowance.

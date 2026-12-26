@@ -45,6 +45,7 @@ app.add_middleware(
         "testserver",
         os.getenv("PUBLIC_HOST", "localhost"),
         os.getenv("RENDER_EXTERNAL_HOSTNAME", "localhost"),
+        os.getenv("RAILWAY_PUBLIC_DOMAIN", "localhost"),
     ],
 )
 
@@ -60,6 +61,9 @@ class Access:
         origins = {str(req.base_url).rstrip("/")}
         if os.getenv("RENDER_EXTERNAL_HOSTNAME"):
             origins.add("https://" + os.environ["RENDER_EXTERNAL_HOSTNAME"])
+        for host in ("RAILWAY_PUBLIC_DOMAIN", "PUBLIC_HOST"):
+            if os.getenv(host):
+                origins.add("https://" + os.environ[host])
         if req.headers.get("origin") and req.headers["origin"] not in origins:
             return await JSONResponse({"error": "Origin rejected"}, 403)(
                 scope, receive, send

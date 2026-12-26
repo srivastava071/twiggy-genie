@@ -3,7 +3,7 @@
 import re
 import sarvam
 from fastapi import HTTPException
-from commerce import mcp, user, D, R
+from commerce import mcp, user, D, R, compatible, normalize
 
 names = sorted(
     {d["name"].lower().split(" (")[0] for d in D.values()}
@@ -223,11 +223,10 @@ async def respond(message, emit, smart=False):
             if diet == "nonveg":
                 diet = filters.get("diet", diet)
             eta = eta or filters.get("eta")
-        if items:
+            banned = sorted(set(banned))
             for line in items:
                 if edits and line["id"] == old["id"]:
                     continue
-                from commerce import compatible, normalize
 
                 if (
                     not compatible(line, diet, map(normalize, banned))

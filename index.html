@@ -39,7 +39,7 @@ dialog{width:min(440px,95%);padding:24px}dialog::backdrop{background:#292a2466;b
 <footer><div class="row" style="margin-bottom:8px"><small id="audioStatus" role="status">Local search</small><label id="aiLabel" hidden><input type="checkbox" id="smart"> Sarvam AI picks</label></div><form id="ask"><input id="msg" placeholder="Ask Genie for food…" maxlength="500" required autocomplete="off" aria-label="Message"><button type="button" id="mic" title="Voice input" aria-label="Voice input"><svg width="20" height="20" stroke="currentColor" fill="none" stroke-width="2"><rect x="7" y="2" width="6" height="11" rx="3"/><path d="M4 9a6 6 0 0 0 12 0M10 15v4"/></svg></button><button class="accent" id="send" aria-label="Send">➜</button></form>
 <div class="row" style="margin-top:10px"><small>Demo orders only · Confirm before checkout</small><label><input type="checkbox" id="voice"> Read aloud</label></div></footer></article>
 <aside><div class="row"><h2>Your basket</h2><small id="count"></small></div><div id="prefs"></div><div id="basket"></div>
-<div class="row"><strong>Total</strong><strong id="total">₹0</strong></div><hr><button class="accent" id="checkout" disabled>Review order →</button><div id="live"></div></aside></main>
+<div class="row"><strong>Total</strong><strong id="total">₹0</strong></div><hr><button class="accent" id="checkout" disabled>Review order →</button><div id="live"></div><div id="actions" hidden style="margin-top:10px"><button id="track">Track</button> <button id="cancel">Cancel order</button></div></aside></main>
 <dialog id="settings"><div class="row"><h2 id="title">Your profile</h2><button id="close">Close</button></div>
 <div id="creds"><input id="email" placeholder="Email" type="email"><input id="pw" type="password" placeholder="Password · 8+ characters"></div>
 <div id="fields"><div class="row"><label>City<select id="city"><option>Bengaluru</option><option>Delhi</option><option>Pune</option><option>Chennai</option><option>Hyderabad</option><option>Mumbai</option></select></label><label>Diet<select id="diet"><option>veg</option><option>nonveg</option><option>jain</option><option>eggetarian</option></select></label></div>
@@ -66,6 +66,11 @@ function cart(c){
  el('small',box,i.eta_minutes+' min · Spice '+i.spice_level+'/5 · '+i.veg_type)
  if(i.allergens.length)el('div',box,'Contains '+i.allergens.join(', '),'muted')
  }
+ if(c.items.length){
+ const tools=el('div',box,'','row')
+ el('button',tools,'Clear basket').onclick=()=>chat('clear')
+ if(c.items.length===1)el('button',tools,'Less spicy').onclick=()=>chat('swap for something less spicy')
+ }
  $('total').textContent=money(c.total);$('count').textContent=c.items.reduce((a,i)=>a+i.quantity,0)+' items'
  $('checkout').disabled=!c.items.length
 }
@@ -75,16 +80,27 @@ async function lines(stream,fn){
 }
 async function chat(text){
  if(busy||!text.trim())return
+ document.querySelectorAll('.decision').forEach(x=>x.remove())
  busy=true;$('send').disabled=true;$('msg').value='';bubble(text,'mine')
  let reply,trace
  try{await lines(await api('chat',{text,smart:$('smart').checked},'POST',true),e=>{
  if(e.tool){if(!trace){trace=el('details',$('feed'),'');el('summary',trace,'Genie tools')}el('div',trace,e.tool+' '+JSON.stringify(e.args));trace.firstChild.textContent='Tools · '+[...trace.children].slice(1).map(x=>x.textContent.split(' ')[0].replaceAll('_',' ')).join(' → ')}
  else{reply??=bubble('');reply.textContent+=e.delta}scrollFeed()})
+ if(reply?.textContent.includes('Reply yes to place the order.')){
+ const choice=el('div',$('feed'),'','row')
+ choice.style.justifyContent='flex-start'
+ const confirm=el('button',choice,'Yes, confirm','accent')
+ const decline=el('button',choice,'No, keep basket')
+ confirm.onclick=()=>chat('yes');decline.onclick=()=>chat('no')
+ choice.classList.add('decision');scrollFeed()
+ }
  if($('voice').checked&&reply)readReply(reply.textContent)
  cart(await api('tools/view_cart',{}))
  }catch(e){bubble(e.message)}finally{busy=false;$('send').disabled=false;$('msg').focus()}
 }
 $('ask').onsubmit=e=>{e.preventDefault();chat($('msg').value)}
+$('track').onclick=()=>chat('track')
+$('cancel').onclick=()=>{if(confirm('Cancel your latest order?'))chat('cancel order')}
 $('checkout').onclick=()=>chat('Preview')
 document.querySelectorAll('[data-q]').forEach(b=>b.onclick=()=>chat(b.dataset.q))
 function openPanel(signin){
@@ -151,12 +167,13 @@ async function start(){
  sarvam=(await api('sarvam/status')).configured
  $('aiLabel').hidden=!sarvam;$('mic').hidden=sarvam?!window.MediaRecorder:!Speech
  note(sarvam?'Sarvam · tap mic for Hindi or English':'Local search · browser voice')
+ if(sarvam){const privacy=el('details',document.querySelector('aside'),'');privacy.style.marginTop='18px';el('summary',privacy,'How Sarvam uses your input');el('p',privacy,'The mic sends audio to Sarvam for English translation. Review the text before sending. AI picks shares your request and eligible dishes. Read aloud sends reply text for synthesis. Use fictional demo data.')}
  if(sarvam)$('mic').title='Record and send to Sarvam for translation'
  $('smart').onchange=()=>note($('smart').checked?'Requests and eligible picks go to Sarvam':'Local search · Sarvam voice')
  profile=await api('profile');$('loc').textContent=profile.city+' ⌄';$('account').textContent=sessionStorage.member?'Sign out':'Sign in'
  $('prefs').textContent=[profile.diet.toUpperCase(),money(profile.budget)+' limit',profile.allergens.length?'Avoid '+profile.allergens.join(', '):'No allergies set',profile.address].join(' · ')
  while(true){try{await lines(await api('events',null,'GET',true),e=>{
- cart(e.cart);if(e.order.status){let s=e.order.order_id+' · '+e.order.status.replaceAll('_',' ');$('live').textContent=s;if(s!==last&&last)bubble(s);last=s}
+ cart(e.cart);if(e.order.status){$('actions').hidden=['CANCELLED','DELIVERED'].includes(e.order.status);$('cancel').hidden=!['PLACED','ACCEPTED'].includes(e.order.status);let s=e.order.order_id+' · '+e.order.status.replaceAll('_',' ');$('live').textContent=s;if(s!==last&&last)bubble(s);last=s}
  })}catch{}await new Promise(r=>setTimeout(r,1500))}
 }
 start().catch(e=>bubble(e.message))

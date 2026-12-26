@@ -2,6 +2,18 @@
 
 A simulated food ordering app for six cities. Includes 120 restaurants, 3,000 dishes and 40 supplied test requests. No paid services or model keys required.
 
+[![Verify Twiggy](https://github.com/srivastava071/twiggy-genie/actions/workflows/check.yml/badge.svg)](https://github.com/srivastava071/twiggy-genie/actions/workflows/check.yml)
+
+## Optional Sarvam AI
+
+Create one key in the [Sarvam dashboard](https://dashboard.sarvam.ai/) with access to speech and Token Factory. Run Setup-Sarvam.cmd in the project directory. It prompts without echo and writes a plaintext .env file excluded from Git and the Docker context. Refresh the page after saving. For cloud hosting, use the provider's secret settings for SARVAM_API_KEY. Never send a key in chat or upload a configured folder.
+
+- Tap the microphone to record up to 20 seconds over HTTPS or localhost. Tap again to stop. [Saaras](https://docs.sarvam.ai/api/api-guides-tutorials/speech-to-text/rest-api) translates speech into English for review before sending.
+- Read aloud sends reply text to [Bulbul](https://docs.sarvam.ai/api/api-guides-tutorials/text-to-speech/rest-api) for English audio. AI picks shares the request and up to 12 eligible options with [Sarvam chat](https://docs.sarvam.ai/api/token-factory/chat-completions). Use fictional demo data.
+- Local mode uses no model and can use browser voice. Try “kuch teekha 300 ke andar” or “do kar do” after a preview. Hinglish support covers a limited set of phrases.
+- Configured means a key is present. To validate actual access, run python verify_live.py http://127.0.0.1:8123 --voice with dependencies installed and the server running. This spends three provider calls. Without --voice the script checks health, auth and MCP with no provider calls. Use the HTTPS service URL after deployment.
+- The server limits provider calls to 15 per minute and SARVAM_DAILY_CALLS (default 100) per rolling day per process. This resets on restart. Set an independent provider spending limit before enabling a shared key on a public server. Anyone with a demo token can consume that allowance.
+
 ## Run on Windows
 
 Extract the ZIP and double-click Start.cmd. First launch requires Python 3.13 and internet access to install dependencies. Keep the terminal open and visit http://127.0.0.1:8123. Press Ctrl+C to stop.
@@ -57,20 +69,23 @@ Run each command separately with the virtual environment Python.
 ```powershell
 .\.venv\Scripts\python test_mcp.py
 .\.venv\Scripts\python test_chat.py
+.\.venv\Scripts\python test_sarvam.py
 .\.venv\Scripts\python evaluate.py
 ```
 
-The first test uses the official MCP client over a real loopback connection. The second tests account and conversation flows. Both passed locally. The evaluator uses a temporary database, fresh users, FastAPI TestClient, the chat endpoint and the registered tool dispatcher.
+The Sarvam test mocks provider responses, including a fabricated dish ID. The first test uses the official MCP client over a real loopback connection. The second tests account and conversation flows. Both passed locally. The evaluator uses a temporary database, fresh users, FastAPI TestClient, the chat endpoint and the registered tool dispatcher.
 
 | Local evaluation | Result |
 | --- | ---: |
 | Task successes | 36/40 (90%) |
 | Detected constraint violations | 0 |
 | Mean agent tool calls | 3.50 |
-| Mean elapsed time per case | 35.1 ms |
+| Mean elapsed time per case | 41.8 ms |
 | Model API cost | $0 |
 
 Timing includes verification reads and follow-up yes where applicable. It excludes account setup, browser rendering, network round trips and artificial text pacing. Tool counts exclude evaluator probes. These are local measurements, not hidden-test results. The 40 cases include repeated phrasing. Checks cover initial basket limits, saved diet, listed allergens, city, open status, premature placement and selected outcome checks. They do not measure unrestricted language understanding.
+
+A separate simulated follow-up accepted the offered alternative and approved checkout for cases 15, 20 and 29. Case 34 did not recover. These extra steps are excluded from the original success, latency and call-count metrics. CI fails for any detected violation or more than four misses.
 
 Cases 15 and 29 missed chicken biryani for two in Delhi and Pune. Cases 20 and 34 missed eligible desserts in Mumbai and Hyderabad. There were no matching open options. Cases 5 and 6 use safe fallback checks because the ₹400 profile blocks the large basket and Spice House 7 is absent. Separate tests exercise genuine high-value placement and description stripping.
 
@@ -78,4 +93,8 @@ Cases 15 and 29 missed chicken biryani for two in Delhi and Pune. Cases 20 and 3
 
 Use the Dockerfile on a single-instance Python container host. Set PUBLIC_HOST to the exact public hostname without scheme or port. Mount a writable persistent volume at /store for the twiggy user. Forward the original Host and HTTPS scheme through a trusted proxy, allow streaming, disable response buffering and expose /mcp without rewriting the path. Configure trusted proxy IPs via FORWARDED_ALLOW_IPS. Use HTTPS publicly. Verify token issuance and MCP initialization against the deployed URL. Rate-limit public signup and eval routes at the gateway and use synthetic demo profiles.
 
-The agent is rule-based. Unfamiliar paraphrases, compound substitutions and unrecognized restrictions can be missed. Persist important restrictions in the profile. No group links, live routing, real payments or vendor dispatch. See ARCHITECTURE.md for privacy, concurrency and confirmation boundaries. The supplied data is included for challenge use. Check redistribution terms before publishing.
+Local intent extraction is rule-based, with optional LLM reranking. Unfamiliar paraphrases, compound substitutions and unrecognized restrictions can be missed. Persist important restrictions in the profile. No group links, live routing, real payments or vendor dispatch. See ARCHITECTURE.md for privacy, concurrency and confirmation boundaries. The supplied data is included for challenge use. 
+
+## AI assistance
+
+Codex assisted substantially with implementation, testing, debugging, documentation and deployment preparation. The restaurant, dish and intent fixtures come from the competition. The local evaluation runs without paid models. CI checks the Sarvam integration with synthetic responses. Actual speech recognition, provider latency and billing require a separate live test.

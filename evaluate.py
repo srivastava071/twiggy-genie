@@ -133,3 +133,6 @@ print(
 )
 
 print("Separate fallback check, simulated explicit alternative acceptance:", recovery)
+
+if violations or len(fail) > 4:
+    raise SystemExit("Evaluation regression")
