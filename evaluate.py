@@ -11,6 +11,8 @@ latencies = []
 calls = []
 fail = []
 violations = []
+recovery = []
+import re
 
 
 def send(text):
@@ -89,6 +91,30 @@ with TestClient(app) as client:
         latencies.append(1000 * (time.perf_counter() - start))
         if bad or not ok:
             fail.append(case["id"])
+            proposal = re.search(r"add (\d+) (D\d{4})", reply)
+            if not lines and proposal and not bad:
+                original_calls = calls[-1]
+                follow = send(proposal[0])
+                retry = tool("view_cart")
+                if (
+                    "Reply yes" in follow
+                    and len(retry["items"]) == 1
+                    and retry["items"][0]["id"] == proposal[2]
+                    and retry["items"][0]["quantity"] == int(proposal[1])
+                    and retry["total"]
+                    <= min(p.get("budget", 500), e.get("max_total", 10**6))
+                    and not set(retry["items"][0]["allergens"]).intersection(
+                        p["allergens"]
+                    )
+                    and (
+                        p["diet"] == "nonveg" or retry["items"][0]["veg_type"] == "veg"
+                    )
+                    and not tool("track_order")["order_id"]
+                    and "Order placed" in send("yes")
+                    and tool("track_order")["items"] == retry["items"]
+                ):
+                    recovery.append(case["id"])
+                calls[-1] = original_calls
         if case["id"] <= 13:
             print(case["id"], reply)
 print(
@@ -105,3 +131,5 @@ print(
     "Mean calls %.2f, mean latency %.1f ms, model cost $0"
     % (statistics.mean(calls), statistics.mean(latencies))
 )
+
+print("Separate fallback check, simulated explicit alternative acceptance:", recovery)

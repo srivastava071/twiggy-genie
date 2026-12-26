@@ -44,6 +44,7 @@ app.add_middleware(
         "127.0.0.1",
         "testserver",
         os.getenv("PUBLIC_HOST", "localhost"),
+        os.getenv("RENDER_EXTERNAL_HOSTNAME", "localhost"),
     ],
 )
 
@@ -56,9 +57,10 @@ class Access:
         if scope["type"] != "http":
             return await self.app(scope, receive, send)
         req = Request(scope)
-        if req.headers.get("origin") and req.headers["origin"] != str(
-            req.base_url
-        ).rstrip("/"):
+        origins = {str(req.base_url).rstrip("/")}
+        if os.getenv("RENDER_EXTERNAL_HOSTNAME"):
+            origins.add("https://" + os.environ["RENDER_EXTERNAL_HOSTNAME"])
+        if req.headers.get("origin") and req.headers["origin"] not in origins:
             return await JSONResponse({"error": "Origin rejected"}, 403)(
                 scope, receive, send
             )
@@ -71,6 +73,7 @@ class Access:
                 "/api/login",
                 "/api/signup",
                 "/favicon.ico",
+                "/healthz",
             ):
                 with transaction() as c:
                     ok = identify(c)
@@ -86,6 +89,13 @@ class Access:
 
 
 app.add_middleware(Access)
+
+
+@app.get("/healthz")
+def health():
+    with transaction() as c:
+        c.execute("SELECT 1")
+    return {"status": "ok"}
 
 
 @app.get("/")

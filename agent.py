@@ -166,6 +166,24 @@ async def respond(message, emit, smart=False):
                 r"(?:no |without |allergic to |avoid )" + a + "|" + a + r"[- ]free", t
             )
         ]
+        for group in re.findall(
+            r"(?:no |without |allergic to |avoid )([a-z ,_&-]+)", t
+        ):
+            for label in [
+                "gluten",
+                "soy",
+                "egg",
+                "dairy",
+                "tree nut",
+                "peanut",
+                "shellfish",
+                "milk",
+            ]:
+                if re.search(r"\b" + label + r"s?\b", group):
+                    banned.append(label)
+            if re.search(r"\bnuts?\b", group):
+                banned.extend(["peanut", "tree_nut"])
+        banned = sorted(set(banned))
         cuisine = next(
             (
                 c
@@ -205,6 +223,18 @@ async def respond(message, emit, smart=False):
             if diet == "nonveg":
                 diet = filters.get("diet", diet)
             eta = eta or filters.get("eta")
+        if items:
+            for line in items:
+                if edits and line["id"] == old["id"]:
+                    continue
+                from commerce import compatible, normalize
+
+                if (
+                    not compatible(line, diet, map(normalize, banned))
+                    or eta
+                    and line["eta_minutes"] > eta
+                ):
+                    return "An existing item conflicts with that request. Which item should I remove?"
         if edits:
             qty = old["quantity"]
         remaining = limit - cart["total"] + (old["price"] * qty if edits else 0)
