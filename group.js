@@ -38,7 +38,7 @@ function showParty(data){
  $('copyInvite').hidden=!data.host
  $('editGuest').hidden=data.host
  $('groupTitle').textContent=data.restaurant
- $('groupSummary').textContent=data.city+' · '+data.participants+' contributing · closes '+new Date(data.expires*1000).toLocaleTimeString([],{hour:'2-digit',minute:'2-digit'})
+ $('groupSummary').textContent=data.city+' · '+data.open_hours+' · '+data.participants+' contributing · closes '+new Date(data.expires*1000).toLocaleTimeString([],{hour:'2-digit',minute:'2-digit'})
  $('guestInfo').textContent='Your profile · '+profile.diet+' · '+(profile.allergens.length?'Avoid '+profile.allergens.join(', '):'No allergies set')+' · '+money(profile.budget)+' limit'
  $('myShare').textContent='Your share '+money(data.subtotal)
  $('partyTotal').textContent=money(data.total)+' / '+money(data.budget)
@@ -108,7 +108,8 @@ async function openGroup(){
     $('createGroup').hidden=false
     const select=$('groupRestaurant')
     select.replaceChildren()
-    for(const r of data.restaurants)select.add(new Option(r.name+' · '+r.cuisine,r.id))
+    for(const r of data.restaurants)select.add(new Option(r.name+' · '+r.cuisine+' · '+'₹'.repeat(r.price_band)+' · '+r.open_hours,r.id))
+    $('groupBudget').value=Math.max(2000,profile.budget)
     $('beginGroup').disabled=!select.options.length
     if(!select.options.length)$('groupMsg').textContent='No eligible restaurants at your budget.'
    }
@@ -117,7 +118,7 @@ async function openGroup(){
   if(panel.open)refreshGroup=setInterval(()=>{if(invite&&!document.hidden)syncParty()},3500)
  }catch(e){$('groupMsg').textContent=e.message}
 }
-$('beginGroup').onclick=()=>syncParty('start',{restaurant_id:$('groupRestaurant').value})
+$('beginGroup').onclick=()=>syncParty('start',{restaurant_id:$('groupRestaurant').value,budget:Number($('groupBudget').value)||null})
 $('finishGroup').onclick=()=>syncParty('finish')
 $('discardGroup').onclick=()=>{if(confirm('Close the invite and discard group changes? Your original basket will be restored.'))syncParty('close')}
 join.onclick=openGroup

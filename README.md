@@ -35,7 +35,7 @@ Guests start in Bengaluru with a vegetarian profile, ₹500 budget and no record
 ## Group orders and preference memory
 
 - Select **Start a group order**, choose a restaurant and copy the invite link. Your current basket becomes your share. Anyone with the link can see the combined dishes and add or remove only their own portions. The link lasts one hour.
-- Choices must match both the guest's and the host's diet and allergies. Each person's share stays within their own budget, and the host's saved budget caps the whole group. The ₹500 default suits one person, so raise it in the profile before inviting friends.
+- Choices must match both the guest's and the host's diet and allergies. Each person's share stays within their own budget. The host sets one budget for the whole group when starting it. The form suggests ₹2,000.
 - Only the host can close the link and review the combined order. The usual confirmation steps then apply. Personal checkout pauses while a group is open. Discarding the group restores the original basket.
 - “My usual” repeats your most frequent eligible basket and “reorder” repeats the latest one, including multi-item orders. Both run fresh checks and still need a yes. Cancelled and group orders are not counted.
 - Hinglish works for common phrases such as “pichla order repeat karo”, “mera roz wala order”, “isko do kar do” and “bina moongfali”.
@@ -72,7 +72,7 @@ All eight tools also accept JSON via authenticated POST /api/tools/{name}. Read 
 | track_order | {} |
 | cancel_order | {"order_id":"ID from placement"} |
 
-Prices are INR. Search also supports query, cuisine, city, diet, exclude_allergens, min_spice and max_spice. Set mode to set with quantity zero to remove an item. For a swap use mode replace and replace_id. The seed is_open flag governs availability. Supported allergy labels are peanut, tree_nut, soy, gluten, egg, shellfish and dairy. Only catalogue labels are checked. This simulator cannot assess real-world ingredients or cross-contact.
+Prices are INR. Search also supports query, cuisine, city, diet, exclude_allergens, min_spice, max_spice, max_price_band and open_now. The dataset notes describe spice as 1 to 5, but 430 dishes use 0, so search covers 0 to 5. Set mode to set with quantity zero to remove an item. For a swap use mode replace and replace_id. The seed is_open flag governs availability, as the dataset notes require. Results also carry open_hours, price_band and open_now in Indian time. Ordering outside listed hours shows a note before confirmation and is not blocked. Restaurant descriptions are never loaded because some contain prompt injections. Supported allergy labels are peanut, tree_nut, soy, gluten, egg, shellfish and dairy. Only catalogue labels are checked. This simulator cannot assess real-world ingredients or cross-contact.
 
 ## Reproduce the checks
 
@@ -83,10 +83,11 @@ Run each command separately with the virtual environment Python.
 .\.venv\Scripts\python test_chat.py
 .\.venv\Scripts\python test_sarvam.py
 .\.venv\Scripts\python test_social.py
+.\.venv\Scripts\python test_data.py
 .\.venv\Scripts\python evaluate.py
 ```
 
-The Sarvam test mocks provider responses, including a fabricated dish ID. The first test uses the official MCP client over a real loopback connection. The second tests account and conversation flows. The social test covers group permissions, budgets, expiry, preference memory and Hinglish. All passed locally. CI does not run the social test yet. The evaluator uses a temporary database, fresh users, FastAPI TestClient, the chat endpoint and the registered tool dispatcher.
+The Sarvam test mocks provider responses, including a fabricated dish ID. The first test uses the official MCP client over a real loopback connection. The second tests account and conversation flows. The social test covers group permissions, budgets, expiry, preference memory and Hinglish. The data test compares every open dish and field with the challenge files. All passed locally and run in CI. The evaluator uses a temporary database, fresh users, FastAPI TestClient, the chat endpoint and the registered tool dispatcher.
 
 | Local evaluation | Result |
 | --- | ---: |

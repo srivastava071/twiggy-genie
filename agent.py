@@ -4,7 +4,17 @@ import re
 import sarvam
 from fastapi import HTTPException
 from language import normalize_request
-from commerce import preferences, mcp, user, D, R, compatible, normalize
+from commerce import (
+    preferences,
+    mcp,
+    user,
+    D,
+    R,
+    compatible,
+    normalize,
+    spending_limit,
+    within_hours,
+)
 
 names = sorted(
     {d["name"].lower().split(" (")[0] for d in D.values()}
@@ -18,9 +28,15 @@ names = sorted(
 
 def review(r):
     lines = ", ".join(f"{i['quantity']} × {i['name']}" for i in r["items"])
-    shop = R[r["items"][0]["restaurant_id"]]["name"]
+    place = R[r["items"][0]["restaurant_id"]]
+    shop = place["name"]
     eta = max(i["eta_minutes"] for i in r["items"])
-    return f"{lines} from {shop} • ₹{r['total']} • {eta} min to {r['address']}. Reply yes to place the order."
+    hours = (
+        ""
+        if within_hours(place)
+        else f"Note: its listed hours are {place['open_hours']}. "
+    )
+    return f"{lines} from {shop} • ₹{r['total']} • {eta} min to {r['address']}. {hours}Reply yes to place the order."
 
 
 async def respond(message, emit, smart=False):
@@ -39,7 +55,7 @@ async def respond(message, emit, smart=False):
     with user() as u:
         pending = u["chat"]
         u["chat"] = None
-        p = u["profile"]
+        p = dict(u["profile"], budget=spending_limit(u))
         filters = u.get("filters", {})
         memory = preferences(u)
 
@@ -213,6 +229,12 @@ async def respond(message, emit, smart=False):
             "",
         )
         source = re.search(r"from ([^,]+)", t)
+        open_now = bool(re.search(r"\bopen (?:right )?now\b|\babhi khul", t))
+        value = (
+            1
+            if re.search(r"\b(cheap|cheapest|affordable|sasta|sasti|saste)\b", t)
+            else -1 if re.search(r"\b(premium|fancy)\b", t) else 0
+        )
         if re.search(r"\b(vegan|halal|kosher|sugar[- ]free|diabetic)\b", t):
             return "The catalogue cannot verify that restriction. Would you like to try a different request?"
         text = t.split(" for ")[-1] if edits else t
@@ -242,6 +264,8 @@ async def respond(message, emit, smart=False):
             or diet != "nonveg"
             or banned
             or eta
+            or open_now
+            or value
             or smart
             and sarvam.key()
             and len(t.split()) >= 4
@@ -277,7 +301,7 @@ async def respond(message, emit, smart=False):
             if edits and "less spicy" in t
             else 2 if re.search("mild|not spicy|less spicy", t) else 5
         )
-        low = 4 if high == 5 and re.search("spicy|teekha", t) else 1
+        low = 4 if high == 5 and re.search("spicy|teekha", t) else 0
         res = await call(
             "search_restaurants",
             query=query,
@@ -289,6 +313,7 @@ async def respond(message, emit, smart=False):
             exclude_allergens=banned,
             min_spice=low,
             max_spice=high,
+            open_now=open_now,
         )
         options = [
             d
@@ -304,6 +329,9 @@ async def respond(message, emit, smart=False):
             )
             and (not edits or d["id"] != old["id"])
         ]
+        # Search also matches shop names, so "dosa" must not pick a paratha from Dosa Junction.
+        if query and not source and any(query in d["name"].lower() for d in D.values()):
+            options = [d for d in options if query in d["name"].lower()]
         if not options:
             if edits:
                 return "I couldn’t find a suitable swap. Your basket is unchanged. Would you like a different dish?"
@@ -321,6 +349,7 @@ async def respond(message, emit, smart=False):
                 exclude_allergens=banned,
                 min_spice=low,
                 max_spice=high,
+                open_now=open_now,
             )
             choices = [
                 d
@@ -336,6 +365,8 @@ async def respond(message, emit, smart=False):
             options,
             key=lambda d: (
                 "light" in t and R[d["restaurant_id"]]["cuisine"] != "Healthy",
+                value * R[d["restaurant_id"]]["price_band"],
+                value * d["price"],
                 -min(3, memory.get("dishes", {}).get(d["id"], 0)),
                 -min(
                     3,

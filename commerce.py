@@ -1,6 +1,7 @@
 import hashlib, hmac, json, math, os, secrets, sqlite3, time
 from contextlib import contextmanager
 from contextvars import ContextVar
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Literal
 from pydantic import BaseModel, Field, model_validator, field_validator
@@ -28,6 +29,14 @@ cities = dict(
     Hyderabad=(17.385, 78.487),
 )
 Diet = Literal["veg", "jain", "eggetarian", "nonveg"]
+IST = timezone(timedelta(hours=5, minutes=30))
+
+
+def within_hours(r, now=None):
+    """Compare listed hours with Indian time. Ranges such as 18:00-02:00 cross midnight."""
+    start, end = r["open_hours"].split("-")
+    t = (now or datetime.now(IST)).strftime("%H:%M")
+    return start <= t < end if start < end else t >= start or t < end
 
 
 def normalize(a):
@@ -93,6 +102,9 @@ class Restaurant(BaseModel):
     cuisine: str
     rating: float
     is_open: bool
+    open_hours: str
+    open_now: bool
+    price_band: int
     eta_minutes: int
     min_price: int
     dishes: list[Dish]
@@ -230,13 +242,15 @@ def search_restaurants(
     max_price: int | None = None,
     min_rating: float = 0,
     max_eta: int | None = None,
-    min_spice: int = 1,
+    min_spice: int = 0,
     max_spice: int = 5,
     diet: Diet = "nonveg",
     exclude_allergens: list[str] = [],
     city: str = "",
+    max_price_band: int = 4,
+    open_now: bool = False,
 ) -> Result:
-    """Search open local restaurants and matching dishes. max_eta in minutes, max_price per dish in INR. Profile rules always apply."""
+    """Search open local restaurants and matching dishes. max_eta in minutes, max_price per dish in INR. Spice runs from 0 to 5 and price_band from 1 to 4. open_now keeps restaurants inside their listed hours. Profile rules always apply."""
     with user() as u:
         p = u["profile"]
     groups = {}
@@ -245,6 +259,8 @@ def search_restaurants(
         if not eligible(d, p) or (city and city.lower() != r["city"].lower()):
             continue
         if cuisine.lower() not in r["cuisine"].lower() or r["rating"] < min_rating:
+            continue
+        if r["price_band"] > max_price_band or open_now and not within_hours(r):
             continue
         if query.lower() not in " ".join([d["name"], r["name"], r["cuisine"]]).lower():
             continue
@@ -265,6 +281,7 @@ def search_restaurants(
         restaurants=[
             Restaurant(
                 **R[k],
+                open_now=within_hours(R[k]),
                 dishes=v,
                 min_price=min(i["price"] for i in v),
                 eta_minutes=min(i["eta_minutes"] for i in v),
@@ -298,6 +315,13 @@ def summary(u, **extra):
         total=sum(i["price"] * i["quantity"] for i in lines),
         address=u["profile"]["address"],
         **extra,
+    )
+
+
+def spending_limit(u):
+    """A closed group basket uses the budget its host set. Everything else uses the profile."""
+    return (
+        u.get("group_cart") and u.get("group_budget") or u["profile"]["budget"]
     )
 
 
@@ -403,7 +427,7 @@ def add_to_cart(
         if len({D[k]["restaurant_id"] for k in cart}) > 1:
             return err("Finish or clear your current restaurant first.")
         result = summary(dict(u, cart=cart))
-        if result.total > u["profile"]["budget"]:
+        if result.total > spending_limit(u):
             return err(f"₹{result.total} exceeds your saved budget. Cart unchanged.")
         if not cart:
             u.update(filters={}, group_cart=False)
@@ -455,7 +479,7 @@ def place_order(confirmation_id: str) -> Result:
         s = summary(u)
         if (
             not s.items
-            or s.total > u["profile"]["budget"]
+            or s.total > spending_limit(u)
             or not all(eligible(D[k], u["profile"]) for k in u["cart"])
         ):
             return err("Order no longer available.")

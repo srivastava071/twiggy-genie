@@ -19,6 +19,7 @@ class GroupRequest(BaseModel):
     restaurant_id: str = ""
     dish_id: str = ""
     delta: Literal[-1, 1] = 1
+    budget: int | None = Field(default=None, gt=0, le=100000)
 
 
 def check(condition, message, code=409):
@@ -50,7 +51,10 @@ def options():
         return {
             "active": u.get("hosting") if u.get("until", 0) > time.time() else None,
             "restaurants": [
-                {"id": k, "name": R[k]["name"], "cuisine": R[k]["cuisine"]}
+                {
+                    f: R[k][f]
+                    for f in ("id", "name", "cuisine", "open_hours", "price_band")
+                }
                 for k in sorted(restaurants)
             ],
         }
@@ -78,7 +82,12 @@ def group(body: GroupRequest):
                 "Choose your basket’s restaurant.",
             )
             code = secrets.token_urlsafe(24)
-            draft = {"rid": rid, "shares": {str(uid): me["cart"]}, "revision": 0}
+            draft = {
+                "rid": rid,
+                "shares": {str(uid): me["cart"]},
+                "revision": 0,
+                "budget": body.budget or me["profile"]["budget"],
+            }
             me.update(hosting=code, until=now + 3600, preview=None, chat=None)
             save(c, uid, me)
             c.execute(
@@ -99,6 +108,7 @@ def group(body: GroupRequest):
         mine = shares.get(str(uid), {}).copy()
         p = host["profile"]
         guest = me["profile"]
+        limit = draft.get("budget", p["budget"])
 
         def allowed(d, profile):
             return (
@@ -136,7 +146,7 @@ def group(body: GroupRequest):
             for k, q in items.items():
                 combined[k] = combined.get(k, 0) + q
         total = price(combined)
-        check(total <= p["budget"], "That exceeds the group budget.")
+        check(total <= limit, "That exceeds the group budget.")
         check(all(q <= 99 for q in combined.values()), "Maximum 99 per dish.")
         if body.action in ("finish", "close"):
             check(uid == owner, "Only the host can close this group.", 403)
@@ -153,7 +163,9 @@ def group(body: GroupRequest):
                         and all(allowed(D[k], profile) for k in items),
                         "A participant’s preferences changed. Remove affected items before checkout.",
                     )
-                host.update(cart=combined, filters={}, group_cart=True)
+                host.update(
+                    cart=combined, filters={}, group_cart=True, group_budget=limit
+                )
             host.update(until=0, hosting=None, preview=None, chat=None)
             save(c, owner, host)
             c.execute("DELETE FROM parties WHERE owner=?", (owner,))
@@ -170,7 +182,8 @@ def group(body: GroupRequest):
             "revision": draft["revision"],
             "restaurant": R[rid]["name"],
             "city": p["city"],
-            "budget": p["budget"],
+            "open_hours": R[rid]["open_hours"],
+            "budget": limit,
             "menu": menu,
             "mine": mine,
             "subtotal": price(mine),

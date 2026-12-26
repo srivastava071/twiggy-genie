@@ -74,7 +74,8 @@ button:focus-visible,input:focus-visible,select:focus-visible{outline:3px solid 
 <div id="createGroup" hidden>
 <p>Choose one restaurant and invite friends. Your current basket becomes your share. Personal checkout pauses while the group is open.</p>
 <label>Restaurant<select id="groupRestaurant"></select></label>
-<small>Anyone with the link can see shared dishes and add their own portions for one hour. Only you can check out. Your saved budget covers the whole group.</small>
+<label>Budget for the whole group in ₹<input id="groupBudget" type="number" min="1" max="100000"></label>
+<small>Anyone with the link can see shared dishes and add their own portions for one hour. Only you can check out. Each person’s own budget still limits their share.</small>
 <button id="beginGroup" class="accent">Create invite link</button></div>
 <div id="groupBody" hidden>
 <small id="groupSummary"></small><div class="row"><small id="guestInfo"></small><button id="copyInvite">Copy invite link</button><button id="editGuest">Edit profile</button></div>
