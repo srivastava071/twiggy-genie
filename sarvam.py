@@ -1,14 +1,16 @@
 """Server-only Sarvam integration. Keys never enter the browser."""
 
-import json, os, time
+import json, os, re, time
 from collections import deque
 from pathlib import Path
 import httpx
 from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel, Field
+from commerce import D
 
 router = APIRouter(prefix="/api/sarvam")
 calls = deque()
+DISH_NAMES = sorted({d["name"].split(" (")[0] for d in D.values()})
 usage = dict(calls=0, input=0, output=0)
 
 
@@ -38,7 +40,7 @@ async def invoke(endpoint, **body):
         calls.popleft()
     if len(calls) >= int(os.getenv("SARVAM_DAILY_CALLS", "100")) or sum(
         now - t < 60 for t in calls
-    ) >= int(os.getenv("SARVAM_MINUTE_CALLS", "15")):
+    ) >= int(os.getenv("SARVAM_MINUTE_CALLS", "30")):
         raise HTTPException(429, "Sarvam request limit reached. Use local mode.")
     calls.append(now)
     try:
@@ -87,7 +89,13 @@ async def listen(request: Request):
     result = await invoke(
         "speech-to-text",
         files={"file": ("request." + extensions[mime], bytes(data), mime)},
-        data={"model": "saaras:v4", "mode": "translate"},
+        # Keep the speaker's own words in Roman script. Translation changed short
+        # replies: "haan, order kar do" came back as a question.
+        data={
+            "model": "saaras:v4",
+            "mode": "translit",
+            "keyterms": json.dumps(DISH_NAMES[:50]),
+        },
     )
     text = result.get("transcript", "").strip()
     if not text or len(text) > 500:
@@ -107,7 +115,9 @@ async def speak(body: Speech):
             "text": body.text,
             "model": "bulbul:v3",
             "speaker": "shubh",
-            "target_language_code": "en-IN",
+            "target_language_code": (
+                "hi-IN" if re.search(r"[\u0900-\u097f]", body.text) else "en-IN"
+            ),
             "output_audio_codec": "wav",
         },
     )

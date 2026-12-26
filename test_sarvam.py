@@ -9,11 +9,14 @@ tmp = tempfile.TemporaryDirectory()
 os.environ["TWIGGY_DB"] = tmp.name + "/test.db"
 from main import app
 import sarvam
+from agent import constraints
+from language import normalize_request
 
 
 async def provider(endpoint, **kwargs):
     if endpoint == "speech-to-text":
-        assert kwargs["data"]["mode"] == "translate"
+        assert kwargs["data"]["mode"] == "translit"
+        assert "Kadai Paneer" in json.loads(kwargs["data"]["keyterms"])
         return {"transcript": "spicy dosa"}
     if endpoint == "text-to-speech":
         assert kwargs["json"]["model"] == "bulbul:v3"
@@ -65,6 +68,25 @@ first = lambda quantity=1: lambda results: change(
     results[-1]["results"][0]["dishes"][0]["id"], quantity
 )
 
+
+# Speech adds commas and writes numbers as words.
+for heard, meaning in {
+    "Haan, order kar do.": "yes",
+    "Yes, place the order.": "yes",
+    "Nahi, rehne do.": "no",
+    "Order mat karo.": "no",
+    "Isko do kar do.": "make it 2",
+    "Mera order kahan hai?": "track",
+}.items():
+    assert normalize_request(heard) == meaning, heard
+assert normalize_request("haan, lekin do kar do") != "yes"
+for heard, limit in {
+    "teekha khana teen sau rupaye ke andar": 300,
+    "dosa under five hundred rupees": 500,
+    "under three hundred and fifty": 350,
+    "dedh sau ke andar kuch meetha": 150,
+}.items():
+    assert constraints(normalize_request(heard), 1500)["limit"] == limit, heard
 
 with TestClient(app) as c, patch.object(sarvam, "invoke", provider), patch.object(
     sarvam, "key", lambda: "test"

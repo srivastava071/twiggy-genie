@@ -126,7 +126,7 @@ async function lines(stream,fn){
  let rest=''
  for await(const chunk of stream){let parts=(rest+chunk).split('\n');rest=parts.pop();for(let line of parts)if(line){const json=line.replace(/^data: /,'');if(!json.startsWith('{'))throw Error('Server connection interrupted.');fn(JSON.parse(json))}}
 }
-async function chat(text){
+async function chat(text,aloud=false){
  if(busy||!text.trim()||!profile)return
  document.querySelectorAll('.decision').forEach(x=>x.remove())
  busy=true;$('send').disabled=true;$('msg').value='';bubble(text,'mine')
@@ -145,7 +145,7 @@ async function chat(text){
  confirm.onclick=()=>chat('yes');decline.onclick=()=>chat('no')
  choice.classList.add('decision');scrollFeed()
  }
- if($('voice').checked&&reply)readReply(reply.textContent)
+ if((aloud||$('voice').checked)&&reply)readReply(reply.textContent)
 
  }catch(e){bubble('Could not finish this request. Check the basket before retrying. '+e.message)}finally{working.remove();busy=false;$('send').disabled=false;$('msg').focus()}
 }
@@ -178,41 +178,69 @@ $('save').onclick=()=>save(false);$('register').onclick=()=>save(true)
 const Speech=window.SpeechRecognition||window.webkitSpeechRecognition
 let sarvam=false,recorder,timer,speaker
 const note=text=>$('audioStatus').textContent=text
+// Browsers block sound that starts long after a tap, so the tap itself unlocks one player.
+const SILENCE='data:audio/wav;base64,UklGRiQAAABXQVZFZm10IBAAAAABAAEAQB8AAEAfAAABAAgAZGF0YQAAAAA='
+function unlockSound(){speaker??=new Audio();speaker.pause();speaker.src=SILENCE;speaker.play().catch(()=>{})}
 async function readReply(text){
+ const spoken=text.replace(/ min to [^.]*\./,' minutes.').replace(/\b[a-f0-9]{16}\b/g,'').replace(/ \(D\d{4}\)/g,'').replace(/ × /g,' ').replace(/ • /g,', ').slice(0,700)
  if(sarvam){
   try{
-   const clean=text.split(' min to ')[0]+(text.includes(' min to ')?' minutes. Reply yes to place the order.':'');const spoken=clean.replace(/[a-f0-9]{16}/g,'')
-   const data=await api('sarvam/speak',{text:spoken.slice(0,700)})
-   speaker?.pause();speaker=new Audio('data:audio/wav;base64,'+data.audio);await speaker.play();return
-  }catch{note('Sarvam unavailable · using browser voice')}
+   const data=await api('sarvam/speak',{text:spoken})
+   speaker??=new Audio();speaker.src='data:audio/wav;base64,'+data.audio;await speaker.play();return
+  }catch(e){if(e.name==='NotAllowedError'){note('Your browser blocked sound · tap the page and try again');return}note('Using browser voice')}
  }
- if(window.speechSynthesis){speechSynthesis.cancel();speechSynthesis.speak(new SpeechSynthesisUtterance(text))}
+ if(window.speechSynthesis){speechSynthesis.cancel();speechSynthesis.speak(new SpeechSynthesisUtterance(spoken))}
+}
+// Send what was heard and speak the answer. Orders still need a separate yes.
+async function heard(text){
+ if(busy){$('msg').value=text;note('Genie is still answering · press send when ready');return}
+ note('Heard you · answering');await chat(text,true);note('Tap the mic to reply')
+}
+// Stop after 1.5 s of quiet following speech, or after 7 s if nobody speaks.
+function watchSilence(stream,stop){
+ const ctx=new AudioContext(),meter=ctx.createAnalyser(),data=new Float32Array(2048),began=performance.now()
+ ctx.resume();meter.fftSize=2048;ctx.createMediaStreamSource(stream).connect(meter)
+ let floor=.01,loud=0,last=0
+ const id=setInterval(()=>{
+  if(ctx.state!=='running')return
+  meter.getFloatTimeDomainData(data)
+  const level=Math.sqrt(data.reduce((a,x)=>a+x*x,0)/data.length),now=performance.now()
+  if(level>Math.max(.012,floor*3)){loud++;last=now}else floor=Math.min(.03,floor*.95+level*.05)
+  if(loud>=3&&now-last>1500)stop(true)
+  else if(loud<3&&now-began>7000)stop(false)
+ },50)
+ return ()=>{clearInterval(id);ctx.close()}
 }
 $('mic').onclick=async()=>{
  if(recorder?.state==='recording'){recorder.stop();return}
+ unlockSound();window.speechSynthesis?.cancel()
  if(!sarvam){
-  const rec=new Speech();rec.lang='en-IN';rec.onresult=e=>$('msg').value=e.results[0][0].transcript;rec.onerror=()=>note('Voice unavailable · type your request');rec.start();return
+  const rec=new Speech();rec.lang='en-IN';rec.onresult=e=>heard(e.results[0][0].transcript);rec.onerror=()=>note('Voice unavailable · type your request');rec.start();note('Listening…');return
  }
- let stream
+ let stream,quiet
+ $('mic').disabled=true
  try{
-  speaker?.pause()
-  stream=await navigator.mediaDevices.getUserMedia({audio:true})
+  stream=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true,noiseSuppression:true,autoGainControl:true}})
   const mimeType=['audio/webm','audio/mp4','audio/ogg'].find(t=>MediaRecorder.isTypeSupported(t))
   if(!mimeType)throw Error('Unsupported microphone format')
   recorder=new MediaRecorder(stream,{mimeType})
-  const parts=[]
+  const parts=[];let spoke=true
+  const stop=ok=>{if(recorder.state==='recording'){spoke=ok;recorder.stop()}}
   recorder.ondataavailable=e=>parts.push(e.data)
   recorder.onstop=async()=>{
-   clearTimeout(timer);stream.getTracks().forEach(t=>t.stop());$('mic').style.background='';$('mic').disabled=true;note('Sarvam · translating…')
+   clearTimeout(timer);quiet?.();stream.getTracks().forEach(t=>t.stop());$('mic').style.background=''
+   if(!spoke){note('I didn’t hear anything · tap the mic and try again');return}
+   $('mic').disabled=true;note('Understanding…')
    try{
     const r=await fetch('/api/sarvam/listen',{method:'POST',headers:{Authorization:'Bearer '+token,'Content-Type':mimeType},body:new Blob(parts,{type:mimeType})})
     const data=await r.json().catch(()=>({detail:'Speech service is temporarily unavailable.'}));if(!r.ok||!data.text)throw Error(data.detail||'Please try again')
-    $('msg').value=data.text;$('msg').focus();note('Review the transcript before sending')
+    await heard(data.text)
    }catch(e){note(e.message)}finally{$('mic').disabled=false}
   }
-  recorder.start();$('mic').style.background='#ffb6a4';note('Recording · tap mic to stop (20s max)')
-  timer=setTimeout(()=>{if(recorder.state==='recording')recorder.stop()},20000)
- }catch(e){stream?.getTracks().forEach(t=>t.stop());note('Microphone unavailable · check permissions')}
+  recorder.start();$('mic').style.background='#ffb6a4';note('Listening · I’ll stop when you pause')
+  try{quiet=watchSilence(stream,stop)}catch{note('Recording · tap the mic to stop')}
+  timer=setTimeout(()=>stop(true),20000)
+ }catch(e){stream?.getTracks().forEach(t=>t.stop());note('Microphone unavailable · check permissions')}finally{$('mic').disabled=false}
 }
 async function start(){
  $('send').disabled=true
@@ -220,8 +248,8 @@ async function start(){
  const [statusData,profileData]=await Promise.all([api('sarvam/status'),api('profile')]);sarvam=statusData.configured
  $('aiLabel').hidden=!sarvam;$('smart').checked=sarvam;$('mic').hidden=sarvam?!window.MediaRecorder:!Speech
  note(sarvam?'AI agent on · Hindi / English':'Local search · browser voice')
- if(sarvam){const privacy=el('details',document.querySelector('aside'),'');privacy.style.marginTop='18px';el('summary',privacy,'How Sarvam uses your input');el('p',privacy,'The mic sends audio to Sarvam for English translation. Review the text before sending. The AI agent shares your messages, basket and matching dishes, but not your profile or address. Untick it to use local rules. Read aloud sends reply text for synthesis. Use fictional demo data.')}
- if(sarvam)$('mic').title='Record and send to Sarvam for translation'
+ if(sarvam){const privacy=el('details',document.querySelector('aside'),'');privacy.style.marginTop='18px';el('summary',privacy,'How Sarvam uses your input');el('p',privacy,'The mic sends audio to Sarvam to turn into text. It stops when you pause, sends the request, and reads the reply aloud. The AI agent shares your messages, basket and matching dishes, but not your profile or address. Untick it to use local rules. Read aloud sends reply text for synthesis. Use fictional demo data.')}
+ if(sarvam)$('mic').title='Speak in Hindi, English or Hinglish'
  $('smart').onchange=()=>note($('smart').checked?'AI agent on · Hindi / English':'Local rules · Sarvam voice')
  profile=profileData;$('loc').textContent=profile.city+' ⌄';$('account').textContent=sessionStorage.member?'Sign out':'Sign in'
  $('prefs').textContent=[profile.diet.toUpperCase(),money(profile.budget)+' limit',profile.allergens.length?'Avoid '+profile.allergens.join(', '):'No allergies set',profile.address].join(' · ')
