@@ -202,7 +202,7 @@ async def chat(message: Message):
             try:
                 result = await respond(message.text, emit, message.smart)
                 await queue.put(dict(cart=view_cart().model_dump()))
-                for word in re.findall(r"\S+\s*", result):
+                for word in re.findall(r"(?:\S+\s*){1,4}", result):
                     await queue.put(dict(delta=word))
                     if not os.getenv("FAST_EVAL"):
                         await asyncio.sleep(0.005)

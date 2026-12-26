@@ -102,3 +102,7 @@ Local intent extraction is rule-based, with optional LLM reranking. Unfamiliar p
 ## AI assistance
 
 Codex assisted substantially with implementation, testing, debugging, documentation and deployment preparation. The restaurant, dish and intent fixtures come from the competition. The local evaluation runs without paid models. CI checks the Sarvam integration with synthetic responses. Actual speech recognition, provider latency and billing require a separate live test.
+
+## Hosted validation
+
+The official MCP Inspector CLI listed all eight tools. A separate official SDK client exercised the public Streamable HTTP endpoint. The deployed local-ranking evaluation on 26 December returned 36/40, zero detected constraint violations, 3.50 calls per intent and 1,996.8 ms mean total elapsed time including network and verification reads. A live Sarvam audio round trip and constrained ranking were checked separately and consume provider credits. Timings vary with load and cold starts.

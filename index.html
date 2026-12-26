@@ -45,7 +45,7 @@ button:focus-visible,input:focus-visible,select:focus-visible{outline:3px solid 
 <path fill="none" d="M57 70q5-8 10 0m20 0q5-8 10 0m-26 5q6 8 12 0"/>
 <path fill="#ffcd53" stroke-width="2" d="M18 5Q19 17 30 18Q19 19 18 30Q16 19 6 18Q16 17 18 5ZM76 2Q77 11 85 12Q77 13 76 21Q75 13 67 12Q75 11 76 2Z"/></g></svg>
 <h1>What are you craving?</h1><p class="muted">Tell me your mood, budget or favourite dish.</p>
-<div id="ideas"><button data-q="Something spicy under ₹300 within 30 minutes">Spicy under ₹300 <b>↗</b></button><button data-q="A light Jain lunch">Light Jain lunch <b>↗</b></button><button data-q="Paneer biryani">Paneer biryani <b>↗</b></button><button data-q="A dessert under ₹150">Dessert under ₹150 <b>↗</b></button></div></div></div>
+<div id="ideas"><button data-q="Something spicy under ₹300 within 30 minutes">Spicy under ₹300 <b>↗</b></button><button data-q="A light Jain lunch">Light Jain lunch <b>↗</b></button><button data-q="Paneer">Paneer favourites <b>↗</b></button><button data-q="A dessert under ₹150">Dessert under ₹150 <b>↗</b></button></div></div></div>
 <footer><div class="row" style="margin-bottom:8px"><small id="audioStatus" role="status">Local search</small><label id="aiLabel" hidden><input type="checkbox" id="smart"> Sarvam AI picks</label></div><form id="ask"><input id="msg" placeholder="Ask Genie for food…" maxlength="500" required autocomplete="off" aria-label="Message"><button type="button" id="mic" title="Voice input" aria-label="Voice input"><svg width="20" height="20" stroke="currentColor" fill="none" stroke-width="2"><rect x="7" y="2" width="6" height="11" rx="3"/><path d="M4 9a6 6 0 0 0 12 0M10 15v4"/></svg></button><button class="accent" id="send" aria-label="Send">➜</button></form>
 <div class="row" style="margin-top:10px"><small>Demo · Approval required</small><label><input type="checkbox" id="voice"> Read aloud</label></div></footer></article>
 <aside><div class="row"><h2>Your basket</h2><small id="count"></small></div><div id="prefs"></div><div id="basket"></div>
@@ -62,7 +62,10 @@ const $=id=>document.getElementById(id), money=n=>'₹'+n, keys=['city','diet','
 let token=sessionStorage.token,profile,busy=false,last='',login=false
 async function api(path,data,method=data?'POST':'GET',stream=false){
  const response=await fetch('/api/'+path,{method,headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},body:data?JSON.stringify(data):undefined})
- if(!response.ok){const x=await response.json();if(response.status===401&&path!='login'){sessionStorage.clear();location.reload()}throw Error(x.detail?.[0]?.msg||x.detail||x.error)}
+ const contentType=response.headers.get('content-type')||''
+ if(!response.ok||contentType.includes('text/html')){
+ const x=contentType.includes('json')?await response.json():{}
+ if(response.status===401&&path!='login'){sessionStorage.clear();location.reload()}throw Error(x.detail?.[0]?.msg||x.detail||x.error||'The server is temporarily unavailable. Please try again shortly.')}
  return stream?response.body.pipeThrough(new TextDecoderStream()):response.json()
 }
 function el(tag,parent,text,cls=''){let e=document.createElement(tag);e.className=cls;e.textContent=text;parent.append(e);return e}
@@ -86,7 +89,7 @@ function cart(c){
 }
 async function lines(stream,fn){
  let rest=''
- for await(const chunk of stream){let parts=(rest+chunk).split('\n');rest=parts.pop();for(let line of parts)if(line)fn(JSON.parse(line.replace(/^data: /,'')))}
+ for await(const chunk of stream){let parts=(rest+chunk).split('\n');rest=parts.pop();for(let line of parts)if(line){const json=line.replace(/^data: /,'');if(!json.startsWith('{'))throw Error('Server connection interrupted.');fn(JSON.parse(json))}}
 }
 async function chat(text){
  if(busy||!text.trim()||!profile)return
@@ -98,6 +101,7 @@ async function chat(text){
  if(e.cart){cart(e.cart);return}
  if(e.tool){working.textContent=e.tool==='sarvam_rank'?'Comparing eligible dishes with Sarvam…':'Checking '+e.tool.replaceAll('_',' ')+'…';if(!trace){trace=el('details',$('feed'),'');el('summary',trace,'Genie tools')}el('div',trace,e.tool+' '+JSON.stringify(e.args));trace.firstChild.textContent='Tools · '+[...trace.children].slice(1).map(x=>x.textContent.split(' ')[0].replaceAll('_',' ')).join(' → ')}
  else{working.remove();reply??=bubble('');reply.textContent+=e.delta}scrollFeed()})
+ if(!reply)throw Error('No reply received.')
  if(reply?.textContent.includes('Reply yes to place the order.')){
  const choice=el('div',$('feed'),'','row')
  choice.style.justifyContent='flex-start'
@@ -142,8 +146,8 @@ const note=text=>$('audioStatus').textContent=text
 async function readReply(text){
  if(sarvam){
   try{
-   const clean=text.replace(/ min to .*?\. Reply yes/,' minutes. Reply yes').replace(/[a-f0-9]{16}/g,'')
-   const data=await api('sarvam/speak',{text:clean.slice(0,700)})
+   const clean=text.split(' min to ')[0]+(text.includes(' min to ')?' minutes. Reply yes to place the order.':'');const spoken=clean.replace(/[a-f0-9]{16}/g,'')
+   const data=await api('sarvam/speak',{text:spoken.slice(0,700)})
    speaker?.pause();speaker=new Audio('data:audio/wav;base64,'+data.audio);await speaker.play();return
   }catch{note('Sarvam unavailable · using browser voice')}
  }
@@ -167,7 +171,7 @@ $('mic').onclick=async()=>{
    clearTimeout(timer);stream.getTracks().forEach(t=>t.stop());$('mic').style.background='';$('mic').disabled=true;note('Sarvam · translating…')
    try{
     const r=await fetch('/api/sarvam/listen',{method:'POST',headers:{Authorization:'Bearer '+token,'Content-Type':mimeType},body:new Blob(parts,{type:mimeType})})
-    const data=await r.json();if(!r.ok)throw Error(data.detail||'Please try again')
+    const data=await r.json().catch(()=>({detail:'Speech service is temporarily unavailable.'}));if(!r.ok||!data.text)throw Error(data.detail||'Please try again')
     $('msg').value=data.text;$('msg').focus();note('Review the transcript before sending')
    }catch(e){note(e.message)}finally{$('mic').disabled=false}
   }
@@ -183,7 +187,7 @@ async function start(){
  note(sarvam?'Sarvam · Hindi / English':'Local search · browser voice')
  if(sarvam){const privacy=el('details',document.querySelector('aside'),'');privacy.style.marginTop='18px';el('summary',privacy,'How Sarvam uses your input');el('p',privacy,'The mic sends audio to Sarvam for English translation. Review the text before sending. AI picks shares your request and eligible dishes. Read aloud sends reply text for synthesis. Use fictional demo data.')}
  if(sarvam)$('mic').title='Record and send to Sarvam for translation'
- $('smart').onchange=()=>note($('smart').checked?'Requests and eligible picks go to Sarvam':'Local search · Sarvam voice')
+ $('smart').onchange=()=>note($('smart').checked?'Sarvam ranking on':'Local search · Sarvam voice')
  profile=profileData;$('loc').textContent=profile.city+' ⌄';$('account').textContent=sessionStorage.member?'Sign out':'Sign in'
  $('prefs').textContent=[profile.diet.toUpperCase(),money(profile.budget)+' limit',profile.allergens.length?'Avoid '+profile.allergens.join(', '):'No allergies set',profile.address].join(' · ')
  $('send').disabled=false
@@ -191,5 +195,5 @@ async function start(){
  cart(e.cart);if(e.order.status){$('actions').hidden=['CANCELLED','DELIVERED'].includes(e.order.status);$('cancel').hidden=!['PLACED','ACCEPTED'].includes(e.order.status);let s=e.order.order_id+' · '+e.order.status.replaceAll('_',' ');$('live').textContent=s;if(s!==last&&last)bubble(s);last=s}
  })}catch{}await new Promise(r=>setTimeout(r,1500))}
 }
-start().catch(e=>bubble(e.message))
+start().catch(e=>{bubble('Could not load your profile. '+e.message);el('button',$('feed'),'Reconnect').onclick=()=>location.reload()})
 </script></html>
