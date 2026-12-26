@@ -24,6 +24,7 @@ from commerce import (
     view_cart,
 )
 from agent import respond
+from sarvam import router
 
 transport = mcp.streamable_http_app()
 
@@ -35,6 +36,7 @@ async def lifespan(app):
 
 
 app = FastAPI(lifespan=lifespan)
+app.include_router(router)
 app.add_middleware(
     TrustedHostMiddleware,
     allowed_hosts=[
@@ -160,6 +162,7 @@ async def commerce(name: str, body: dict):
 
 
 class Message(BaseModel):
+    smart: bool = False
     text: str = Field(min_length=1, max_length=500)
 
 
@@ -174,7 +177,7 @@ async def chat(message: Message):
 
         async def run():
             try:
-                result = await respond(message.text, emit)
+                result = await respond(message.text, emit, message.smart)
                 for word in re.findall(r"\S+\s*", result):
                     await queue.put(dict(delta=word))
                     if not os.getenv("FAST_EVAL"):

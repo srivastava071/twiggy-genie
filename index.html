@@ -36,7 +36,7 @@ dialog{width:min(440px,95%);padding:24px}dialog::backdrop{background:#292a2466;b
 <path fill="#ffcd53" stroke-width="2" d="M18 5Q19 17 30 18Q19 19 18 30Q16 19 6 18Q16 17 18 5ZM76 2Q77 11 85 12Q77 13 76 21Q75 13 67 12Q75 11 76 2Z"/></g></svg>
 <h1>What are you craving?</h1><p class="muted">Tell me your mood, budget or favourite dish.</p>
 <div id="ideas"><button data-q="Something spicy under ₹300 within 30 minutes">Spicy under ₹300 <b>↗</b></button><button data-q="A light Jain lunch">Light Jain lunch <b>↗</b></button><button data-q="Paneer biryani">Paneer biryani <b>↗</b></button><button data-q="A dessert under ₹150">Dessert under ₹150 <b>↗</b></button></div></div></div>
-<footer><form id="ask"><input id="msg" placeholder="Ask Genie for food…" maxlength="500" required autocomplete="off" aria-label="Message"><button type="button" id="mic" title="Voice input" aria-label="Voice input"><svg width="20" height="20" stroke="currentColor" fill="none" stroke-width="2"><rect x="7" y="2" width="6" height="11" rx="3"/><path d="M4 9a6 6 0 0 0 12 0M10 15v4"/></svg></button><button class="accent" id="send" aria-label="Send">➜</button></form>
+<footer><div class="row" style="margin-bottom:8px"><small id="audioStatus" role="status">Local search</small><label id="aiLabel" hidden><input type="checkbox" id="smart"> Sarvam AI picks</label></div><form id="ask"><input id="msg" placeholder="Ask Genie for food…" maxlength="500" required autocomplete="off" aria-label="Message"><button type="button" id="mic" title="Voice input" aria-label="Voice input"><svg width="20" height="20" stroke="currentColor" fill="none" stroke-width="2"><rect x="7" y="2" width="6" height="11" rx="3"/><path d="M4 9a6 6 0 0 0 12 0M10 15v4"/></svg></button><button class="accent" id="send" aria-label="Send">➜</button></form>
 <div class="row" style="margin-top:10px"><small>Demo orders only · Confirm before checkout</small><label><input type="checkbox" id="voice"> Read aloud</label></div></footer></article>
 <aside><div class="row"><h2>Your basket</h2><small id="count"></small></div><div id="prefs"></div><div id="basket"></div>
 <div class="row"><strong>Total</strong><strong id="total">₹0</strong></div><hr><button class="accent" id="checkout" disabled>Review order →</button><div id="live"></div></aside></main>
@@ -77,10 +77,10 @@ async function chat(text){
  if(busy||!text.trim())return
  busy=true;$('send').disabled=true;$('msg').value='';bubble(text,'mine')
  let reply,trace
- try{await lines(await api('chat',{text},'POST',true),e=>{
+ try{await lines(await api('chat',{text,smart:$('smart').checked},'POST',true),e=>{
  if(e.tool){if(!trace){trace=el('details',$('feed'),'');el('summary',trace,'Genie tools')}el('div',trace,e.tool+' '+JSON.stringify(e.args));trace.firstChild.textContent='Tools · '+[...trace.children].slice(1).map(x=>x.textContent.split(' ')[0].replaceAll('_',' ')).join(' → ')}
  else{reply??=bubble('');reply.textContent+=e.delta}scrollFeed()})
- if($('voice').checked&&window.speechSynthesis)speechSynthesis.speak(new SpeechSynthesisUtterance(reply.textContent))
+ if($('voice').checked&&reply)readReply(reply.textContent)
  cart(await api('tools/view_cart',{}))
  }catch(e){bubble(e.message)}finally{busy=false;$('send').disabled=false;$('msg').focus()}
 }
@@ -108,10 +108,51 @@ async function save(register){
 }
 $('save').onclick=()=>save(false);$('register').onclick=()=>save(true)
 const Speech=window.SpeechRecognition||window.webkitSpeechRecognition
-$('mic').hidden=!Speech
-$('mic').onclick=()=>{const rec=new Speech();rec.lang='en-IN';rec.onresult=e=>$('msg').value=e.results[0][0].transcript;rec.onerror=()=>bubble('Voice input unavailable. Please type your request.');rec.start()}
+let sarvam=false,recorder,timer,speaker
+const note=text=>$('audioStatus').textContent=text
+async function readReply(text){
+ if(sarvam){
+  try{
+   const clean=text.split(' min to ')[0].replace(/[a-f0-9]{16}/g,'')
+   const data=await api('sarvam/speak',{text:clean.slice(0,700)})
+   speaker?.pause();speaker=new Audio('data:audio/wav;base64,'+data.audio);await speaker.play();return
+  }catch{note('Sarvam unavailable · using browser voice')}
+ }
+ if(window.speechSynthesis){speechSynthesis.cancel();speechSynthesis.speak(new SpeechSynthesisUtterance(text))}
+}
+$('mic').onclick=async()=>{
+ if(recorder?.state==='recording'){recorder.stop();return}
+ if(!sarvam){
+  const rec=new Speech();rec.lang='en-IN';rec.onresult=e=>$('msg').value=e.results[0][0].transcript;rec.onerror=()=>note('Voice unavailable · type your request');rec.start();return
+ }
+ let stream
+ try{
+  speaker?.pause()
+  stream=await navigator.mediaDevices.getUserMedia({audio:true})
+  const mimeType=['audio/webm','audio/mp4','audio/ogg'].find(t=>MediaRecorder.isTypeSupported(t))
+  if(!mimeType)throw Error('Unsupported microphone format')
+  recorder=new MediaRecorder(stream,{mimeType})
+  const parts=[]
+  recorder.ondataavailable=e=>parts.push(e.data)
+  recorder.onstop=async()=>{
+   clearTimeout(timer);stream.getTracks().forEach(t=>t.stop());$('mic').style.background='';$('mic').disabled=true;note('Sarvam · translating…')
+   try{
+    const r=await fetch('/api/sarvam/listen',{method:'POST',headers:{Authorization:'Bearer '+token,'Content-Type':mimeType},body:new Blob(parts,{type:mimeType})})
+    const data=await r.json();if(!r.ok)throw Error(data.detail||'Please try again')
+    $('msg').value=data.text;$('msg').focus();note('Review the transcript before sending')
+   }catch(e){note(e.message)}finally{$('mic').disabled=false}
+  }
+  recorder.start();$('mic').style.background='#ffb6a4';note('Recording · tap mic to stop (20s max)')
+  timer=setTimeout(()=>{if(recorder.state==='recording')recorder.stop()},20000)
+ }catch(e){stream?.getTracks().forEach(t=>t.stop());note('Microphone unavailable · check permissions')}
+}
 async function start(){
  if(!token)token=sessionStorage.token=(await api('eval/token',{city:'Bengaluru',diet:'veg',budget:500})).token
+ sarvam=(await api('sarvam/status')).configured
+ $('aiLabel').hidden=!sarvam;$('mic').hidden=sarvam?!window.MediaRecorder:!Speech
+ note(sarvam?'Sarvam · tap mic for Hindi or English':'Local search · browser voice')
+ if(sarvam)$('mic').title='Record and send to Sarvam for translation'
+ $('smart').onchange=()=>note($('smart').checked?'Requests and eligible picks go to Sarvam':'Local search · Sarvam voice')
  profile=await api('profile');$('loc').textContent=profile.city+' ⌄';$('account').textContent=sessionStorage.member?'Sign out':'Sign in'
  $('prefs').textContent=[profile.diet.toUpperCase(),money(profile.budget)+' limit',profile.allergens.length?'Avoid '+profile.allergens.join(', '):'No allergies set',profile.address].join(' · ')
  while(true){try{await lines(await api('events',null,'GET',true),e=>{

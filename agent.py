@@ -1,6 +1,8 @@
 """Deterministic intent extraction. All cart operations go through FastMCP."""
 
 import re
+import sarvam
+from fastapi import HTTPException
 from commerce import mcp, user, D, R
 
 names = sorted(
@@ -20,8 +22,18 @@ def review(r):
     return f"{lines} from {shop} • ₹{r['total']} • {eta} min to {r['address']}. Reply yes to place the order."
 
 
-async def respond(message, emit):
+async def respond(message, emit, smart=False):
     t = message.lower().strip().rstrip("!.? ").replace("biryanis", "biryani")
+
+    t = re.sub(r"(\d+)\s*(?:rs|rupees?|rupaye)?\s*ke (?:andar|neeche)", r"under \1", t)
+    t = re.sub(r"\b(teekha|tikha|teekhi|masaledar)\b", "spicy", t)
+    t = re.sub(r"\b(bina|mat dalna)\b", "without", t).replace("moongfali", "peanut")
+    t = re.sub(r"\bdo\b(?=\s+(?:paneer|dosa|biryani|idli|chicken))", "two", t)
+    t = t.replace("do kar do", "make it two").replace("do kardo", "make it two")
+    if re.search(r"\b(don't|dont|do not|never)\s+(cancel|order|add|place)", t):
+        with user() as u:
+            u["chat"] = None
+        return "No changes made. What would you like instead?"
 
     async def call(name, **args):
         await emit(name, {k: v for k, v in args.items() if k != "confirmation_id"})
@@ -56,7 +68,7 @@ async def respond(message, emit):
         r = await call("track_order")
         if r["error"]:
             return r["error"]
-        if "cancel" in t:
+        if re.fullmatch(r"(please )?cancel( my| the)?( latest)?( order)?( please)?", t):
             r = await call("cancel_order", order_id=r["order_id"])
             return r["error"] or "Order cancelled."
         if "usual" not in t and "reorder" not in t:
@@ -71,7 +83,7 @@ async def respond(message, emit):
         r"\b(make it|change to|swap|replace|less spicy|remove|clear)\b", t
     )
     number = re.search(
-        r"\b(?:order |add |make it |for |change to |get me )?(\d{1,3}|two|three|four|do|ek|one|ten)\b(?!\s*(?:min|rupee))",
+        r"\b(?:order |add |make it |for |change to |get me )?(\d{1,3}|two|three|four|ek|one|ten)\b(?!\s*(?:min|rupee))",
         re.split(r"under|below|budget|within|from |₹", t)[0],
     )
     q = number[1] if number else "1"
@@ -178,6 +190,9 @@ async def respond(message, emit):
             or diet != "nonveg"
             or banned
             or eta
+            or smart
+            and sarvam.key()
+            and len(t.split()) >= 4
             or re.search(
                 r"spicy|light|lunch|dinner|breakfast|recommend|surprise|teekha|mild|under",
                 t,
@@ -247,7 +262,7 @@ async def respond(message, emit):
                 alt = max(choices, key=lambda d: d["rating"])
                 return f"I couldn’t find an exact match. An alternative is {qty} × {alt['name']} for ₹{qty*alt['price']}. To add it, type “add {qty} {alt['id']}”."
             return "I couldn’t find a match within your budget, diet and delivery filters. Would you like another dish?"
-        best = min(
+        ranked = sorted(
             options,
             key=lambda d: (
                 "light" in t and R[d["restaurant_id"]]["cuisine"] != "Healthy",
@@ -256,6 +271,16 @@ async def respond(message, emit):
                 d["price"],
             ),
         )
+        best = ranked[0]
+        if smart and sarvam.key() and not exact:
+            await emit("sarvam_rank", {"candidates": min(12, len(ranked))})
+            try:
+                best = await sarvam.choose(message, ranked)
+                if not best:
+                    return "Which dish or cuisine would you prefer?"
+            except HTTPException:
+                await emit("local_fallback", {})
+                return "Sarvam couldn't verify that preference. Turn off AI picks to use local search, or try again."
         r = await call(
             "add_to_cart",
             dish_id=best["id"],
