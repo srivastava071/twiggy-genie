@@ -7,6 +7,22 @@ from main import app
 from commerce import dataset, R
 
 with TestClient(app) as c:
+    # The README test logins exist from a fresh start and survive a restart.
+    from main import DEMO_ACCOUNTS, DEMO_PASSWORD, seed_demo_accounts
+
+    seed_demo_accounts()
+    readme = open("README.md", encoding="utf-8").read()
+    assert len(DEMO_ACCOUNTS) == 3 and DEMO_PASSWORD in readme
+    for email, wanted in DEMO_ACCOUNTS.items():
+        assert email in readme
+        demo = c.post(
+            "/api/login", json={"email": email, "password": DEMO_PASSWORD}
+        ).json()["token"]
+        saved = c.get(
+            "/api/profile", headers={"Authorization": "Bearer " + demo}
+        ).json()
+        assert wanted.items() <= saved.items()
+
     profile = dict(city="Bengaluru", diet="veg", budget=5000)
     login = dict(email="test@example.org", password="test-only-pass")
     assert c.post("/api/signup", json=dict(login, profile=profile)).status_code == 200

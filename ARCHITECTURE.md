@@ -2,11 +2,74 @@
 
 The browser sends chat text to FastAPI. The agent parses the request and uses FastMCP's in-process tool dispatcher. External MCP clients reach the same registered functions over authenticated Streamable HTTP. The commerce HTTP routes also use that dispatcher. There is one Python process and one SQLite database.
 
+```mermaid
+flowchart LR
+    Browser[Web app: chat, voice, basket] -->|"/api/chat, bearer"| API[FastAPI]
+    Client[External MCP client] -->|"/mcp Streamable HTTP, bearer"| API
+    API --> Auth[Token check and user context]
+    Auth --> Agent[agent.py: local rules, preview, yes]
+    Agent -->|free-form requests| AI[ai_agent.py: search and basket only]
+    AI <-->|tool calls| Sarvam[Sarvam chat model]
+    Auth --> Tools[Eight MCP tools in commerce.py]
+    Agent --> Tools
+    AI --> Tools
+    Tools --> Rules[Diet, allergy, budget, open and confirmation checks]
+    Rules --> DB[(SQLite: users, sessions, groups)]
+    Rules --> Menu[Read-only catalogue JSON]
+```
+
+Order confirmation:
+
+```mermaid
+sequenceDiagram
+    participant U as User
+    participant G as Genie or MCP client
+    participant S as Server
+    G->>S: preview_order
+    S-->>G: total and confirmation_id, valid 5 minutes
+    G->>U: Show items, price, ETA, address
+    U->>G: yes
+    G->>S: place_order(confirmation_id)
+    alt total above ₹2,000
+        S-->>G: ask again, new confirmation_id
+        U->>G: yes
+        G->>S: place_order(new confirmation_id)
+    end
+    S-->>G: order_id, PLACED
+```
+
 ## Identity and data
 
 The server stores scrypt password hashes with random salts. Sessions contain the SHA-256 digest of a random 32-byte bearer token, user ID and expiry. The middleware binds the bearer to the request context. Each transaction resolves its owner from the session. No tool accepts a user ID. The browser keeps the bearer in sessionStorage. Signing out revokes the server session and removes the browser copy. Issued tokens last 24 hours.
 
 Each user has a JSON record containing profile, cart quantities keyed by dish ID, preview, chat state and order snapshots. A SQLite immediate transaction serializes writes, including simultaneous attempts to consume a confirmation. Transactions span individual tool calls. Concurrent chat turns on different devices can interleave. This storage layout favours a single-instance demo. At higher volume, separate sessions, orders and line items into indexed tables and use transactional row locks.
+
+### Data model
+
+| Store | Fields |
+| --- | --- |
+| `users` | id, unique email (empty for guests and eval users), password (salt and scrypt hash), state (JSON) |
+| `sessions` | hash of the bearer token, user id, expiry |
+| `users.state` | profile (city, diet, allergens, budget, address, coordinates), cart (dish id to quantity), preview (confirmation id, expiry), chat state, recent messages, orders by id |
+| `parties` (open groups) | hash of the invite code, host user id, expiry, draft (restaurant, group budget, each member's portions) |
+| Restaurant (JSON, read-only) | id, name, city, cuisine, rating, is_open, open_hours, price_band, coordinates |
+| Dish (JSON, read-only) | id, restaurant_id, name, price, veg_type, jain_friendly, spice_level, allergens, rating, prep_minutes |
+
+Each order keeps the dish ids, quantities, delivery profile and creation time. Prices come from the catalogue, so a menu price change would alter old totals. A production version should store the price paid.
+
+## Trade-offs
+
+| Choice | Gain | Cost |
+| --- | --- | --- |
+| One JSON state per user in SQLite | Simple, and each change is atomic | No order queries across users, one server only |
+| Catalogue in memory | Fast search, no database setup | Menu changes need a restart |
+| Limits and confirmation in code, not in the prompt | The model cannot skip them | More code, and some requests are refused strictly |
+| Model gets two tools only | It cannot place or cancel an order | Code must handle yes, no, tracking and cancelling |
+| Local rules as a fallback | Works with no key or when the provider fails | Two paths to test, and rules know fewer phrases |
+| Descriptions never loaded | Injected menu text cannot reach the model | Helpful description text is lost |
+| Order stages computed from elapsed time | No background worker | A simulation, not real kitchen updates |
+
+Next steps would be a hosted database, a separate held-out evaluation set and real delivery updates.
 
 ## Safety boundaries
 
@@ -18,7 +81,7 @@ Each user has a JSON record containing profile, cart quantities keyed by dish ID
 
 ## Agent decisions
 
-A local parser extracts known dish phrases, cuisines, quantity, price, time, dietary terms and spice. It asks a single question for vague requests or edits without a target. It ranks eligible matches by rating, ETA and price, with a Healthy preference for light meals. If a request cannot be fulfilled, it can suggest an alternative without adding it. The most frequent or latest personal order can be repeated through fresh checks. Requests for cheap or premium food rank by price band. Voice input fills the composer for review.
+A local parser extracts known dish phrases, cuisines, quantity, price, time, dietary terms and spice. It asks a single question for vague requests or edits without a target. It ranks eligible matches by rating, ETA and price, with a Healthy preference for light meals. If a request cannot be fulfilled, it can suggest an alternative without adding it. The most frequent or latest personal order can be repeated through fresh checks. Requests for cheap or premium food rank by price band. Voice input is sent as a chat message when the speaker pauses.
 
 Example failure from evaluation: two chicken biryanis in Delhi had no open matching restaurant. The first version asked the user to pick another dish. The revised version searches again with the same dietary, price and ETA filters and can name an alternative. An alternative still counts as a miss for that exact order.
 

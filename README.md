@@ -6,11 +6,43 @@ For remote tests substitute https://twiggy-genie.onvoroa.com for the local base 
 
 A simulated food ordering app for six cities. Includes 120 restaurants, 3,000 dishes and 40 supplied test requests. No paid services or model keys required.
 
+## Test logins
+
+Guests can order without signing in. These shared accounts hold no real data and are recreated when the server starts. Anyone can edit them, so profiles may differ from the table.
+
+| Email | Password | Starting profile |
+| --- | --- | --- |
+| veg@twiggy.test | twiggy-demo-2026 | Bengaluru, veg, peanut allergy, ₹500 |
+| jain@twiggy.test | twiggy-demo-2026 | Mumbai, Jain, ₹800 |
+| nonveg@twiggy.test | twiggy-demo-2026 | Hyderabad, non-veg, ₹5,000 |
+
+For MCP tests, `POST /api/eval/token` creates a fresh isolated user. See [Get a token and connect](#get-a-token-and-connect).
+
+## Feature status
+
+| Requirement | Status | Where |
+| --- | --- | --- |
+| Accounts, profiles, per-user isolation | Working | `main.py`, `commerce.py` |
+| Commerce API: filters, ETA, order stages, closed restaurants | Working | `commerce.py` |
+| MCP server at `/mcp` with eight typed tools and bearer auth | Working | `commerce.py`, `test_mcp.py` |
+| Multi-turn agent, one clarifying question, preview then yes | Working | `agent.py`, `ai_agent.py` |
+| Allergen, diet, budget and injected-text guardrails in code | Working | `commerce.py`, `ai_agent.py` |
+| Second yes above ₹2,000 | Working | `commerce.py` |
+| Evaluation on 40 requests | 36/40 local, 35/40 AI | `evaluate.py` |
+| Streaming replies with a tool trace | Working | `main.py`, `index.html` |
+| Order memory (“my usual”, “reorder”) | Working | `commerce.py` |
+| Live order tracking over SSE | Working | `main.py` |
+| Bonus: voice input and spoken replies | Working, needs a Sarvam key | `sarvam.py` |
+| Bonus: Hindi and Hinglish | Working. Local rules cover common phrases only | `language.py` |
+| Bonus: group orders | Working | `groups.py`, `group.js` |
+| Bonus: meal ideas by time of day | Working. Weather is not used | `agent.py` |
+| Real payments, live maps, address lookup | Not built | |
+
 [![Verify Twiggy](https://github.com/srivastava071/twiggy-genie/actions/workflows/check.yml/badge.svg)](https://github.com/srivastava071/twiggy-genie/actions/workflows/check.yml)
 
 ## Optional Sarvam AI
 
-Create one key in the [Sarvam dashboard](https://dashboard.sarvam.ai/) with access to speech and Token Factory. Run Setup-Sarvam.cmd in the project directory. It prompts without echo and writes a plaintext .env file excluded from Git and the Docker context. Refresh the page after saving. For cloud hosting, use the provider's secret settings for SARVAM_API_KEY. Never send a key in chat or upload a configured folder.
+Create one key in the [Sarvam dashboard](https://dashboard.sarvam.ai/) with access to speech and Token Factory. Run Setup-Sarvam.cmd in the project directory, or copy .env.example to .env and fill in the key. It prompts without echo and writes a plaintext .env file excluded from Git and the Docker context. Refresh the page after saving. For cloud hosting, use the provider's secret settings for SARVAM_API_KEY. Never send a key in chat or upload a configured folder.
 
 - Tap the microphone and speak in Hindi, English or Hinglish (HTTPS or localhost only). Recording stops when you pause, or after 20 seconds. [Saaras](https://docs.sarvam.ai/api/api-guides-tutorials/speech-to-text/rest-api) writes your own words in Roman script, with the menu's dish names as hints. The request is sent and the reply is read aloud. Orders still need a yes.
 - Read aloud sends reply text to [Bulbul](https://docs.sarvam.ai/api/api-guides-tutorials/text-to-speech/rest-api) for English audio. The AI agent runs a tool-calling loop on [Sarvam chat](https://docs.sarvam.ai/api/token-factory/chat-completions) (sarvam-105b-conversations). It is on by default when a key is set. It receives your recent messages, the basket and matching dishes, but no profile, address, token or confirmation ID. Untick it to use local rules. Use fictional demo data.
@@ -113,9 +145,24 @@ Use the Dockerfile on a single-instance Python container host. Set PUBLIC_HOST t
 
 Local intent extraction is rule-based, with an optional model-driven agent. Unfamiliar paraphrases, compound substitutions and unrecognized restrictions can be missed. Persist important restrictions in the profile. No live routing, real payments or vendor dispatch. See ARCHITECTURE.md for privacy, concurrency and confirmation boundaries. The supplied data is included for challenge use. 
 
-## AI assistance
+## AI usage log
 
-Codex assisted substantially with implementation, testing, debugging, documentation and deployment preparation. Claude Code assisted with group ordering fixes, testing, documentation and deployment. The restaurant, dish and intent fixtures come from the competition. The local evaluation runs without paid models. CI checks the Sarvam integration with synthetic responses. Actual speech recognition, provider latency and billing require a separate live test.
+AI tools wrote most of the code in this repository, under the author's direction.
+
+| Tool | Used for |
+| --- | --- |
+| Codex | First version: commerce API, MCP server, local agent rules, web page, evaluation, Sarvam voice, first group ordering work |
+| Claude Code | Group ordering fixes, full dataset use, Sarvam tool-calling agent, voice rework, sign-in form, tests, documentation, live checks |
+| Sarvam (in the app) | Chat agent, speech to text, text to speech |
+
+Mistakes found by testing the AI-written code, and what changed:
+
+- Dishes with spice level 0 were hidden from search. The filter now covers 0 to 5.
+- Chat history sent to the model included the delivery address. It is now removed, and a test checks for it.
+- “Chicken biryani for two” once returned mutton biryani. Code now rejects a different main ingredient.
+- Speech translation turned “haan, order kar do” into a question. Speech is now transcribed in the speaker's own words.
+
+ The restaurant, dish and intent fixtures come from the competition. The local evaluation runs without paid models. CI checks the Sarvam integration with synthetic responses. Actual speech recognition, provider latency and billing require a separate live test.
 
 ## Hosted validation
 

@@ -33,6 +33,7 @@ transport = mcp.streamable_http_app()
 
 @contextlib.asynccontextmanager
 async def lifespan(app):
+    seed_demo_accounts()
     async with mcp.session_manager.run():
         yield
 
@@ -140,6 +141,29 @@ def signup(body: Signup):
         )
     except sqlite3.IntegrityError:
         raise HTTPException(409, "Email already registered")
+
+
+# Public test logins, listed in the README. They hold no real data and are
+# recreated on start because a redeploy can reset the database.
+DEMO_PASSWORD = "twiggy-demo-2026"
+DEMO_ACCOUNTS = {
+    "veg@twiggy.test": dict(city="Bengaluru", diet="veg", allergens=["peanut"]),
+    "jain@twiggy.test": dict(city="Mumbai", diet="jain", budget=800),
+    "nonveg@twiggy.test": dict(city="Hyderabad", diet="nonveg", budget=5000),
+}
+
+
+def seed_demo_accounts():
+    for email, profile in DEMO_ACCOUNTS.items():
+        with transaction() as c:
+            known = c.execute("SELECT 1 FROM users WHERE email=?", (email,)).fetchone()
+        if not known:
+            with contextlib.suppress(HTTPException):
+                signup(
+                    Signup(
+                        email=email, password=DEMO_PASSWORD, profile=Profile(**profile)
+                    )
+                )
 
 
 @app.post("/api/login")
