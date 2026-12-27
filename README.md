@@ -1,14 +1,18 @@
 # Twiggy Genie
 
-[Live app](https://twiggy-genie.onvoroa.com/) · [Health check](https://twiggy-genie.onvoroa.com/healthz) · MCP endpoint at https://twiggy-genie.onvoroa.com/mcp (bearer required).
+Twiggy Genie is a food ordering agent. You tell it what you feel like eating, by typing or speaking in English, Hindi or Hinglish. It finds a dish, builds your basket, shows a preview and waits for your yes before ordering.
 
-For remote tests substitute https://twiggy-genie.onvoroa.com for the local base URL below. Free hosting may sleep. Use synthetic profiles because redeploys can reset the SQLite store. Public Git URL deployments need a manual deploy after a push.
+I built it for the India AI Open, AI Engineer Build round. Orders are simulated, so there is no real payment or delivery.
 
-A simulated food ordering app for six cities. Includes 120 restaurants, 3,000 dishes and 40 supplied test requests. No paid services or model keys required.
+- **Live app:** https://twiggy-genie.onvoroa.com
+- **MCP endpoint:** https://twiggy-genie.onvoroa.com/mcp (needs a bearer token)
+- **Design notes:** [ARCHITECTURE.md](ARCHITECTURE.md)
+
+[![Verify Twiggy](https://github.com/srivastava071/twiggy-genie/actions/workflows/check.yml/badge.svg)](https://github.com/srivastava071/twiggy-genie/actions/workflows/check.yml)
 
 ## Test logins
 
-Guests can order without signing in. These shared accounts hold no real data and are recreated when the server starts. Anyone can edit them, so profiles may differ from the table.
+You can order as a guest without signing in. If you want an account, use one of these. They hold no real data and the server recreates them when it starts. Anyone can edit them, so a profile may look different from this table.
 
 | Email | Password | Starting profile |
 | --- | --- | --- |
@@ -16,7 +20,13 @@ Guests can order without signing in. These shared accounts hold no real data and
 | jain@twiggy.test | twiggy-demo-2026 | Mumbai, Jain, ₹800 |
 | nonveg@twiggy.test | twiggy-demo-2026 | Hyderabad, non-veg, ₹5,000 |
 
-For MCP tests, `POST /api/eval/token` creates a fresh isolated user. See [Get a token and connect](#get-a-token-and-connect).
+## Try it in two minutes
+
+1. Ask “something spicy under ₹300 within 30 minutes”. Open the Tools line to see what the agent called.
+2. Say “swap it for something less spicy”, then “yes”. Watch the order status change.
+3. Set your budget to ₹5,000 and send “add 7 D0001”. The total is ₹2,401, so it asks for a second yes.
+4. Tap the mic and say “kuch meetha 150 ke andar”. It stops when you pause and speaks the answer.
+5. Click **Start a group order** and open the invite link in another browser.
 
 ## Feature status
 
@@ -38,23 +48,9 @@ For MCP tests, `POST /api/eval/token` creates a fresh isolated user. See [Get a 
 | Bonus: meal ideas by time of day | Working. Weather is not used | `agent.py` |
 | Real payments, live maps, address lookup | Not built | |
 
-[![Verify Twiggy](https://github.com/srivastava071/twiggy-genie/actions/workflows/check.yml/badge.svg)](https://github.com/srivastava071/twiggy-genie/actions/workflows/check.yml)
+## Run it on your computer
 
-## Optional Sarvam AI
-
-Create one key in the [Sarvam dashboard](https://dashboard.sarvam.ai/) with access to speech and Token Factory. Run Setup-Sarvam.cmd in the project directory, or copy .env.example to .env and fill in the key. It prompts without echo and writes a plaintext .env file excluded from Git and the Docker context. Refresh the page after saving. For cloud hosting, use the provider's secret settings for SARVAM_API_KEY. Never send a key in chat or upload a configured folder.
-
-- Tap the microphone and speak in Hindi, English or Hinglish (HTTPS or localhost only). Recording stops when you pause, or after 20 seconds. [Saaras](https://docs.sarvam.ai/api/api-guides-tutorials/speech-to-text/rest-api) writes your own words in Roman script, with the menu's dish names as hints. The request is sent and the reply is read aloud. Orders still need a yes.
-- Read aloud sends reply text to [Bulbul](https://docs.sarvam.ai/api/api-guides-tutorials/text-to-speech/rest-api) for English audio. The AI agent runs a tool-calling loop on [Sarvam chat](https://docs.sarvam.ai/api/token-factory/chat-completions) (sarvam-105b-conversations). It is on by default when a key is set. It receives your recent messages, the basket and matching dishes, but no profile, address, token or confirmation ID. Untick it to use local rules. Use fictional demo data.
-- Local mode uses no model and can use browser voice. Try “kuch teekha 300 ke andar” or “do kar do” after a preview. Hinglish support covers a limited set of phrases.
-- Configured means a key is present. To validate actual access, run python verify_live.py http://127.0.0.1:8123 --voice with dependencies installed and the server running. This spends about five provider calls. Without --voice the script checks health, auth and MCP with no provider calls. Use the HTTPS service URL after deployment.
-- The server limits provider calls to SARVAM_MINUTE_CALLS (default 30) per minute and SARVAM_DAILY_CALLS (default 100) per rolling day per process. One AI message uses two or three calls. Past a limit, or if Sarvam fails, chat continues with the local rules. This resets on restart. Set an independent provider spending limit before enabling a shared key on a public server. Anyone with a demo token can consume that allowance.
-
-## Run on Windows
-
-Extract the ZIP and double-click Start.cmd. First launch requires Python 3.13 and internet access to install dependencies. Keep the terminal open and visit http://127.0.0.1:8123. Press Ctrl+C to stop.
-
-Or run from the source directory in PowerShell.
+You need Python 3.13. On Windows, double-click `Start.cmd` and open http://127.0.0.1:8123. Or run it yourself:
 
 ```powershell
 python -m venv .venv
@@ -62,24 +58,22 @@ python -m venv .venv
 .\.venv\Scripts\python -m uvicorn main:app --port 8123
 ```
 
-Guests start in Bengaluru with a vegetarian profile, ₹500 budget and no recorded allergies. Click the city to edit your profile. Saving clears the basket. Use Sign in to create a persistent account or return to one.
+The app works without any key. In that mode my own rules in `agent.py` answer the chat.
 
-## Group orders and preference memory
+To turn on the AI agent and voice, copy `.env.example` to `.env` and add a [Sarvam](https://dashboard.sarvam.ai/) key, or run `Setup-Sarvam.cmd`. Git ignores `.env`.
 
-- Select **Start a group order**, choose a restaurant and copy the invite link. Your current basket becomes your share. Anyone with the link can see the combined dishes and add or remove only their own portions. The link lasts one hour.
-- Choices must match both the guest's and the host's diet and allergies. Each person's share stays within their own budget. The host sets one budget for the whole group when starting it. The form suggests ₹2,000.
-- Only the host can close the link and review the combined order. The usual confirmation steps then apply. Personal checkout pauses while a group is open. Discarding the group restores the original basket.
-- “My usual” repeats your most frequent eligible basket and “reorder” repeats the latest one, including multi-item orders. Both run fresh checks and still need a yes. Cancelled and group orders are not counted.
-- Hinglish works for common phrases such as “pichla order repeat karo”, “mera roz wala order”, “isko do kar do” and “bina moongfali”.
+| Setting | What it does |
+| --- | --- |
+| `SARVAM_API_KEY` | Turns on the AI agent and Sarvam voice |
+| `SARVAM_DAILY_CALLS` | Most Sarvam calls in 24 hours. Default 100 |
+| `SARVAM_MINUTE_CALLS` | Most Sarvam calls in a minute. Default 30 |
+| `PUBLIC_HOST` | The public host name, without `https://` |
 
-## Two-minute walkthrough
+One AI message uses about two or three calls. When a limit is reached or Sarvam fails, chat goes back to my local rules.
 
-1. Set Bengaluru, veg, peanut and ₹1,000. Ask “something spicy under ₹300 within 30 minutes”. Expand the trace and inspect the basket. Try “make it two” to check the request budget.
-2. Say “clear”, “add D0001”, “make it two”, then “swap the dosa for something less spicy”. Check the preview. Reply “yes” and watch the status updates. Try “cancel” within the first minute.
-3. Set the budget to ₹5,000. Ask “add 7 D0001”. The ₹2,401 order requires two separate yes replies.
-4. Try “something nice” or “make it two” with an empty basket. Voice recognition and read-aloud depend on browser support and microphone permission. Speech recognition may use the browser vendor's service.
+## Use the MCP server
 
-## Get a token and connect
+Get a token first. Every call creates a new, separate user.
 
 ```powershell
 $base = 'http://127.0.0.1:8123'
@@ -89,9 +83,7 @@ $headers = @{ Authorization = "Bearer $token" }
 Invoke-RestMethod -Method Post -Uri "$base/api/tools/view_cart" -Headers $headers -ContentType 'application/json' -Body '{}'
 ```
 
-In MCP Inspector select Streamable HTTP, enter http://127.0.0.1:8123/mcp and set Authorization to Bearer followed by a space and the token value. Use a proxy client that sends no cross-origin browser Origin header. Each token request makes a fresh user. Use the same token throughout an order. For the official Python SDK client see test_mcp.py.
-
-All eight tools also accept JSON via authenticated POST /api/tools/{name}. Read the typed schemas with tools/list. A business rejection returns an error field. Check it before continuing.
+In MCP Inspector, choose Streamable HTTP, enter the `/mcp` address and set the Authorization header to `Bearer <token>`. Keep the same token for the whole order.
 
 | Tool | Example arguments |
 | --- | --- |
@@ -100,15 +92,21 @@ All eight tools also accept JSON via authenticated POST /api/tools/{name}. Read 
 | add_to_cart | {"dish_id":"D0001","quantity":1} |
 | view_cart | {} |
 | preview_order | {} |
-| place_order | {"confirmation_id":"ID from preview after explicit approval"} |
+| place_order | {"confirmation_id":"ID from preview, after the user says yes"} |
 | track_order | {} |
 | cancel_order | {"order_id":"ID from placement"} |
 
-Prices are INR. Search also supports query, cuisine, city, diet, exclude_allergens, min_spice, max_spice, max_price_band and open_now. The dataset notes describe spice as 1 to 5, but 430 dishes use 0, so search covers 0 to 5. Set mode to set with quantity zero to remove an item. For a swap use mode replace and replace_id. The seed is_open flag governs availability, as the dataset notes require. Results also carry open_hours, price_band and open_now in Indian time. Ordering outside listed hours shows a note before confirmation and is not blocked. Restaurant descriptions are never loaded because some contain prompt injections. Supported allergy labels are peanut, tree_nut, soy, gluten, egg, shellfish and dairy. Only catalogue labels are checked. This simulator cannot assess real-world ingredients or cross-contact.
+The same tools accept JSON at `POST /api/tools/{name}`. If something is refused, the reply has an `error` field.
 
-## Reproduce the checks
+A few things to know:
 
-Run each command separately with the virtual environment Python.
+- `add_to_cart` has three modes: `add`, `set` and `replace`. Set quantity 0 to remove a dish. Use `replace_id` for a swap.
+- Search also takes query, cuisine, city, diet, exclude_allergens, min_spice, max_spice, max_price_band and open_now.
+- The dataset notes say spice runs from 1 to 5, but 430 dishes have 0. I search 0 to 5 so they are not hidden.
+- The dataset's `is_open` flag decides if a restaurant can take orders. Outside its listed hours you see a note, but the order is not blocked.
+- Allergy labels are peanut, tree_nut, soy, gluten, egg, shellfish and dairy. I only check the labels in the dataset.
+
+## Tests and evaluation
 
 ```powershell
 .\.venv\Scripts\python test_mcp.py
@@ -119,51 +117,52 @@ Run each command separately with the virtual environment Python.
 .\.venv\Scripts\python evaluate.py
 ```
 
-The Sarvam test feeds the agent scripted bad replies: fabricated IDs, diet and budget breaks, an emptied basket and false claims. The first test uses the official MCP client over a real loopback connection. The second tests account and conversation flows. The social test covers group permissions, budgets, expiry, preference memory and Hinglish. The data test compares every open dish and field with the challenge files. All passed locally and run in CI. The evaluator uses a temporary database, fresh users, FastAPI TestClient, the chat endpoint and the registered tool dispatcher.
+All six run on GitHub for every push. `test_mcp.py` uses the official MCP client over HTTP. `test_sarvam.py` gives the agent bad model replies on purpose, such as invented dish IDs, broken budgets and false “order placed” claims. `evaluate.py` runs the 40 sample requests from the challenge. Add `--ai` to run them through the Sarvam agent, which spends credits.
 
 | Evaluation, 26 December | Local rules | AI agent |
 | --- | ---: | ---: |
 | Task successes | 36/40 (90%) | 35/40 (88%) |
 | Detected constraint violations | 0 | 0 |
 | Mean agent tool calls | 3.50 | 4.53 |
-| Mean elapsed time per case | 29 to 123 ms | 1,297 ms |
-| Model API cost for all 40 | ₹0 | ₹6.91 |
+| Mean time per case | 29 to 123 ms | 1,297 ms |
+| Model cost for all 40 | ₹0 | ₹6.91 |
 
-The AI column comes from `python evaluate.py --ai`, which calls Sarvam and spends credits. It made 105 model calls and fell back to the local rules once. Model answers vary, so repeat runs can differ. The prompt and the ask-or-act rule were improved using these same 40 requests, over runs that scored 23, 29, 32, 35, 34, 35 and 35. Treat 35 as a tuned score, not a held-out one. Refusal grading was widened during that work because the first version accepted only the word “couldn’t”. The local score did not change.
+How to read these numbers:
 
-Both modes miss cases 15, 20, 29 and 34. Each asks for a dish that no open restaurant in that city sells within the limits. The AI agent also missed case 36, which it passed in the two runs before.
+- Both modes miss cases 15, 20, 29 and 34. They ask for chicken biryani in Delhi and Pune, and a dessert under ₹150 in Mumbai and Hyderabad. No open restaurant there has one that fits.
+- The AI agent also missed case 36 in this run. It passed that case in the two runs before, because model answers change.
+- The AI score is a tuned score. I improved the agent using these same 40 requests, over runs that scored 23, 29, 32, 35, 34, 35 and 35. New requests may score lower.
+- During that work I also widened the check for a polite refusal, because the first version only accepted the word “couldn’t”. The local score did not change.
+- Times are from local runs. They leave out the browser and the network to the hosted app.
 
-Timing includes verification reads and follow-up yes where applicable. It excludes account setup, browser rendering, network round trips and artificial text pacing. Tool counts exclude evaluator probes. These are local measurements, not hidden-test results. The 40 cases include repeated phrasing. Checks cover initial basket limits, saved diet, listed allergens, city, open status, premature placement and selected outcome checks. They do not measure unrestricted language understanding.
-
-A separate simulated follow-up accepted the offered alternative and approved checkout for cases 15, 20 and 29. Case 34 did not recover. These extra steps are excluded from the original success, latency and call-count metrics. CI fails for any detected violation or more than four misses.
-
-Cases 15 and 29 missed chicken biryani for two in Delhi and Pune. Cases 20 and 34 missed eligible desserts in Mumbai and Hyderabad. There were no matching open options. Cases 5 and 6 use safe fallback checks because the ₹400 profile blocks the large basket and Spice House 7 is absent. Separate tests exercise genuine high-value placement and description stripping.
+To check a running server, use `python verify_live.py <url>`. Add `--voice` to test speech and the AI agent too.
 
 ## Deployment
 
-Use the Dockerfile on a single-instance Python container host. Set PUBLIC_HOST to the exact public hostname without scheme or port. Mount a writable persistent volume at /store for the twiggy user. Forward the original Host and HTTPS scheme through a trusted proxy, allow streaming, disable response buffering and expose /mcp without rewriting the path. Configure trusted proxy IPs via FORWARDED_ALLOW_IPS. Use HTTPS publicly. Verify token issuance and MCP initialization against the deployed URL. Rate-limit public signup and eval routes at the gateway and use synthetic demo profiles.
-
-Local intent extraction is rule-based, with an optional model-driven agent. Unfamiliar paraphrases, compound substitutions and unrecognized restrictions can be missed. Persist important restrictions in the profile. No live routing, real payments or vendor dispatch. See ARCHITECTURE.md for privacy, concurrency and confirmation boundaries. The supplied data is included for challenge use. 
+The app runs from the `Dockerfile` as one container. Set `PUBLIC_HOST`, and mount a disk at `/store` if you want data to survive a redeploy. Without a disk, a redeploy can clear accounts and orders. The host must allow streaming and pass `/mcp` through unchanged.
 
 ## AI usage log
 
-AI tools wrote most of the code in this repository, under the author's direction.
+The contest allows any AI tool. AI tools wrote most of the code in this repository, under my direction.
 
-| Tool | Used for |
+| Tool | What I used it for |
 | --- | --- |
 | Codex | First version: commerce API, MCP server, local agent rules, web page, evaluation, Sarvam voice, first group ordering work |
 | Claude Code | Group ordering fixes, full dataset use, Sarvam tool-calling agent, voice rework, sign-in form, tests, documentation, live checks |
-| Sarvam (in the app) | Chat agent, speech to text, text to speech |
+| Sarvam, inside the app | Chat agent, speech to text, text to speech |
 
-Mistakes found by testing the AI-written code, and what changed:
+Mistakes that testing found in the AI-written code, and what changed:
 
 - Dishes with spice level 0 were hidden from search. The filter now covers 0 to 5.
 - Chat history sent to the model included the delivery address. It is now removed, and a test checks for it.
 - “Chicken biryani for two” once returned mutton biryani. Code now rejects a different main ingredient.
-- Speech translation turned “haan, order kar do” into a question. Speech is now transcribed in the speaker's own words.
+- Speech translation turned “haan, order kar do” into a question. Speech is now written in the speaker's own words.
 
- The restaurant, dish and intent fixtures come from the competition. The local evaluation runs without paid models. CI checks the Sarvam integration with synthetic responses. Actual speech recognition, provider latency and billing require a separate live test.
+## Known limits
 
-## Hosted validation
+- My local rules understand common phrases only. The AI agent handles more, but it is slower and not always the same.
+- There are no real payments, maps or restaurant connections.
+- Allergy checks use dataset labels only. Do not use this for real food safety.
+- Please use made-up profile details, because this is a public demo.
 
-The official MCP Inspector CLI listed all eight tools. A separate official SDK client exercised the public Streamable HTTP endpoint. The deployed local-ranking evaluation on 26 December returned 36/40, zero detected constraint violations, 3.50 calls per intent and 1,996.8 ms mean total elapsed time including network and verification reads. A live Sarvam audio round trip and constrained ranking were checked separately and consume provider credits. Timings vary with load and cold starts.
+The restaurant, dish and request data comes from the competition.
